@@ -1,0 +1,73 @@
+#pragma once
+
+#include <QList>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QStringList>
+#include <QUrl>
+#include <QVariantList>
+
+// Browses an OPDS catalog (Kavita, Komga, Calibre-Web), downloads a PDF into
+// the cache, and splits its text into words for the speed reader.
+class Backend : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString feedUrl READ feedUrl WRITE setFeedUrl NOTIFY feedUrlChanged)
+    Q_PROPERTY(QVariantList entries READ entries NOTIFY entriesChanged)
+    Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY entriesChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(QUrl bookUrl READ bookUrl NOTIFY bookChanged)
+    Q_PROPERTY(QString bookTitle READ bookTitle NOTIFY bookChanged)
+    Q_PROPERTY(int wordCount READ wordCount NOTIFY bookChanged)
+
+public:
+    explicit Backend(QObject *parent = nullptr);
+
+    QString feedUrl() const { return m_feedUrl; }
+    void setFeedUrl(const QString &url);
+    QVariantList entries() const { return m_entries; }
+    bool canGoBack() const { return m_history.size() > 1; }
+    bool busy() const { return m_busy; }
+    QString error() const { return m_error; }
+    QUrl bookUrl() const { return m_bookPath.isEmpty() ? QUrl() : QUrl::fromLocalFile(m_bookPath); }
+    QString bookTitle() const { return m_bookTitle; }
+    int wordCount() const { return m_words.size(); }
+
+    Q_INVOKABLE void reload();
+    Q_INVOKABLE void back();
+    Q_INVOKABLE void activate(int index);
+    Q_INVOKABLE bool openFile(const QString &path, const QString &title = {});
+
+    Q_INVOKABLE QString word(int i) const { return m_words.value(i); }
+    Q_INVOKABLE int pivot(int i) const { return pivotIndex(m_words.value(i)); }
+    Q_INVOKABLE double pauseFactor(int i) const;
+    Q_INVOKABLE int pageOfWord(int i) const;
+    Q_INVOKABLE int firstWordOfPage(int page) const;
+
+    static QVariantList parseFeed(const QByteArray &xml, const QUrl &base);
+    static QStringList splitWords(const QString &text);
+    static int pivotIndex(const QString &word);
+
+signals:
+    void feedUrlChanged();
+    void entriesChanged();
+    void busyChanged();
+    void errorChanged();
+    void bookChanged();
+
+private:
+    void browse(const QUrl &url);
+    void download(const QUrl &url, const QString &title);
+    void setBusy(bool busy);
+    void setError(const QString &error);
+
+    QNetworkAccessManager m_network;
+    QString m_feedUrl;
+    QList<QUrl> m_history;
+    QVariantList m_entries;
+    bool m_busy = false;
+    QString m_error;
+    QString m_bookPath, m_bookTitle;
+    QStringList m_words;
+    QList<int> m_pageStarts;
+};

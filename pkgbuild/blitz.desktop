@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Blitz
+Comment=Speed-read PDFs from your OPDS library, one word at a time
+Exec=blitz %f
+Icon=blitz
+MimeType=application/pdf;
+Terminal=false
+Categories=Office;Viewer;
+StartupWMClass=blitz

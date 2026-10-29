@@ -1,0 +1,33 @@
+# Blitz
+
+![Blitz flashing one word](docs/screenshot.png)
+
+Speed-read PDFs from your own book server. Blitz browses any OPDS catalog
+(Kavita, Komga, Calibre-Web), downloads the PDF you pick, and flashes it one
+word at a time with the fixation letter held at the center in the Omarchy
+accent. Press M to drop back to the normal page view at the same spot.
+
+```sh
+bin/build && build/blitz            # library
+build/blitz book.pdf                # straight into the reader
+bin/test                            # unit tests, offscreen
+bin/install                         # package it into the app launcher
+```
+
+Set the feed URL once in the library (Kavita: User settings > 3rd party
+clients > OPDS URL, which has your API key in it). Downloads are cached in
+`~/.cache/blitz/blitz/`.
+
+| Key | Action |
+|-----|--------|
+| Space | Play / pause |
+| M | Switch between speed reading and normal reading |
+| ↑ / ↓ | Faster / slower (25 wpm) |
+| ← / → | One word back / forward |
+| Shift + ← / → | 50 words back / forward |
+| Esc | Back to the library |
+| Enter / Backspace | Open / up one level in the library |
+| ? | Help |
+| Q | Quit |
+
+Scanned PDFs without a text layer can only be read normally.
