@@ -5,11 +5,12 @@
 Speed-read PDFs from your own book server. Blitz browses any OPDS catalog
 (Kavita, Komga, Calibre-Web), downloads the PDF you pick, and flashes it one
 word at a time with the fixation letter held at the center in the Omarchy
-accent. Press M to drop back to the normal page view at the same spot.
+accent. Colors follow the Omarchy theme live. Press M to drop back to the normal page view at the same spot.
 
 ```sh
 bin/build && build/blitz            # library
 build/blitz book.pdf                # straight into the reader
+build/blitz --search                # library with the search box focused
 bin/test                            # unit tests, offscreen
 bin/install                         # package it into the app launcher
 ```
@@ -25,6 +26,7 @@ clients > OPDS URL, which has your API key in it). Downloads are cached in
 | ↑ / ↓ | Faster / slower (25 wpm) |
 | ← / → | One word back / forward |
 | Shift + ← / → | 50 words back / forward |
+| Ctrl+F or / | Search the library |
 | Esc | Back to the library |
 | Enter / Backspace | Open / up one level in the library |
 | ? | Help |

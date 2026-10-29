@@ -61,16 +61,16 @@ void Theme::refreshRounding() {
     m_roundingTimeout.start();
 }
 
-QString Theme::readAccent(const QString &path) {
+QString Theme::readColor(const QString &path, const QString &key, const QString &fallback) {
     QFile file(path);
     if (file.open(QIODevice::ReadOnly)) {
-        const QRegularExpression expression(R"re(^\s*accent\s*=\s*["'](#[0-9a-fA-F]{6})["'])re",
+        const QRegularExpression expression(QString(R"re(^\s*%1\s*=\s*["'](#[0-9a-fA-F]{6})["'])re").arg(key),
                                             QRegularExpression::MultilineOption);
         const auto match = expression.match(QString::fromUtf8(file.readAll()));
         if (match.hasMatch())
             return match.captured(1);
     }
-    return "#FFD60A";
+    return fallback;
 }
 
 // Black or white, whichever reads on the accent (WCAG relative luminance).
@@ -100,9 +100,27 @@ void Theme::reload() {
         if (QFileInfo::exists(path))
             m_watcher.addPath(path);
 
-    const auto accent = readAccent(m_directory + "/theme/colors.toml");
-    if (accent != m_accent) {
+    // Without Omarchy, or with a theme missing a key, each color keeps a dark default.
+    const QString colors = m_directory + "/theme/colors.toml";
+    const QString accent = readColor(colors, "accent", "#FFD60A");
+    const QString background = readColor(colors, "background", "#0e0e10");
+    const QString surface = readColor(colors, "lighter_bg", QColor(background).lighter(140).name());
+    const QString foreground = readColor(colors, "foreground", "#e8e8e8");
+    const QString muted = readColor(colors, "dark_fg", "#8a8a8f");
+    // Light themes say so with mode = "light"; otherwise judge by the background.
+    QFile file(colors);
+    const bool light = file.open(QIODevice::ReadOnly)
+        ? QString::fromUtf8(file.readAll()).contains(QRegularExpression(R"re(^\s*mode\s*=\s*["']light["'])re", QRegularExpression::MultilineOption))
+        : false;
+    const bool dark = !light && QColor(background).lightnessF() < 0.5;
+    if (accent != m_accent || background != m_background || surface != m_surface
+        || foreground != m_foreground || muted != m_muted || dark != m_dark) {
         m_accent = accent;
+        m_background = background;
+        m_surface = surface;
+        m_foreground = foreground;
+        m_muted = muted;
+        m_dark = dark;
         emit changed();
     }
 }

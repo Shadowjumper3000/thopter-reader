@@ -26,6 +26,8 @@ void Backend::setFeedUrl(const QString &url) {
 
 void Backend::reload() {
     m_history.clear();
+    m_searchUrl.clear();
+    m_searchTemplate.clear();
     const QUrl url = QUrl::fromUserInput(m_feedUrl);
     if (!url.isValid() || m_feedUrl.isEmpty())
         return setError(tr("Enter your OPDS feed URL."));
@@ -51,6 +53,32 @@ void Backend::activate(int index) {
         setError(tr("Only PDFs can be read, this book is %1.").arg(entry.value("type").toString()));
 }
 
+void Backend::search(const QString &query) {
+    if (query.trimmed().isEmpty() || m_searchUrl.isEmpty())
+        return;
+    // OPDS points either straight at a URL template or at an OpenSearch
+    // description that holds the template; fetch that once and keep it.
+    const QString direct = m_searchUrl.toString();
+    if (m_searchTemplate.isEmpty() && (direct.contains("{searchTerms}") || direct.contains("%7BsearchTerms%7D")))
+        m_searchTemplate = direct;
+    if (!m_searchTemplate.isEmpty())
+        return browse(fillTemplate(m_searchTemplate, query));
+
+    setBusy(true);
+    setError({});
+    QNetworkReply *reply = m_network.get(QNetworkRequest(m_searchUrl));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, query] {
+        reply->deleteLater();
+        setBusy(false);
+        if (reply->error() != QNetworkReply::NoError)
+            return setError(reply->errorString());
+        m_searchTemplate = searchTemplate(reply->readAll(), m_searchUrl);
+        if (m_searchTemplate.isEmpty())
+            return setError(tr("This library does not offer search."));
+        browse(fillTemplate(m_searchTemplate, query));
+    });
+}
+
 void Backend::browse(const QUrl &url) {
     setBusy(true);
     setError({});
@@ -61,7 +89,11 @@ void Backend::browse(const QUrl &url) {
         if (reply->error() != QNetworkReply::NoError)
             return setError(reply->errorString());
         m_history.append(url);
-        m_entries = parseFeed(reply->readAll(), url);
+        const QByteArray xml = reply->readAll();
+        // The search link lives on the root feed, so keep it while browsing deeper.
+        if (m_searchUrl.isEmpty())
+            m_searchUrl = searchLink(xml, url);
+        m_entries = parseFeed(xml, url);
         if (m_entries.isEmpty())
             setError(tr("This feed is empty, or not an OPDS feed."));
         emit entriesChanged();
@@ -177,6 +209,35 @@ QVariantList Backend::parseFeed(const QByteArray &xml, const QUrl &base) {
         }
     }
     return entries + next;
+}
+
+QUrl Backend::searchLink(const QByteArray &xml, const QUrl &base) {
+    QXmlStreamReader r(xml);
+    while (!r.atEnd()) {
+        r.readNext();
+        if (r.isStartElement() && r.name() == u"entry")
+            break;
+        if (r.isStartElement() && r.name() == u"link" && r.attributes().value("rel") == u"search")
+            return base.resolved(QUrl(r.attributes().value("href").toString()));
+    }
+    return {};
+}
+
+QString Backend::searchTemplate(const QByteArray &openSearchXml, const QUrl &base) {
+    QXmlStreamReader r(openSearchXml);
+    while (!r.atEnd()) {
+        r.readNext();
+        if (r.isStartElement() && r.name() == u"Url" && r.attributes().value("type").contains(u"atom"))
+            return base.resolved(QUrl(r.attributes().value("template").toString())).toString();
+    }
+    return {};
+}
+
+QUrl Backend::fillTemplate(const QString &searchTemplate, const QString &query) {
+    const QString terms = QString::fromUtf8(QUrl::toPercentEncoding(query.trimmed()));
+    QString url = searchTemplate;
+    url.replace("{searchTerms}", terms).replace("%7BsearchTerms%7D", terms);
+    return QUrl(url, QUrl::StrictMode);
 }
 
 QStringList Backend::splitWords(const QString &text) {

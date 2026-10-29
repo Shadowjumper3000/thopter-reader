@@ -13,9 +13,11 @@ ApplicationWindow {
     minimumHeight: 460
     visible: true
     title: reading ? backend.bookTitle + " — Blitz" : "Blitz"
-    color: "#0e0e10"
+    color: theme.background
 
-    Material.theme: Material.Dark
+    Material.theme: theme.dark ? Material.Dark : Material.Light
+    Material.background: theme.background
+    Material.foreground: theme.foreground
     Material.accent: theme.accent
     Material.roundedScale: theme.radius
 
@@ -25,7 +27,7 @@ ApplicationWindow {
     property bool playing: false
     property int pos: 0
     // Letter keys must still type into the feed URL field.
-    property bool typing: urlField.activeFocus
+    property bool typing: urlField.activeFocus || searchField.activeFocus
 
     Settings { property alias wpm: wpmSlider.value }
 
@@ -59,8 +61,28 @@ ApplicationWindow {
     Shortcut { sequence: "Right"; enabled: reading && speedMode; context: Qt.ApplicationShortcut; onActivated: step(1) }
     Shortcut { sequence: "Shift+Left"; enabled: reading && speedMode; context: Qt.ApplicationShortcut; onActivated: step(-50) }
     Shortcut { sequence: "Shift+Right"; enabled: reading && speedMode; context: Qt.ApplicationShortcut; onActivated: step(50) }
-    Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible ? win.helpVisible = false : backToLibrary() }
+    Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible ? win.helpVisible = false : win.typing ? list.forceActiveFocus() : backToLibrary() }
+    Shortcut { sequences: ["Ctrl+F", "/"]; enabled: !typing; context: Qt.ApplicationShortcut; onActivated: win.focusSearch() }
     Shortcut { sequence: "Backspace"; enabled: !reading && !typing; context: Qt.ApplicationShortcut; onActivated: backend.back() }
+
+    function focusSearch() {
+        backToLibrary()
+        searchField.forceActiveFocus()
+        searchField.selectAll()
+    }
+
+    Component.onCompleted: {
+        // A PDF given on the command line was opened before this window existed.
+        if (backend.bookUrl.toString() !== "") {
+            reading = true
+            speedMode = backend.wordCount > 0
+        } else if (startInSearch) {
+            // Opened with --search (the Super + Shift + R binding).
+            focusSearch()
+        } else if (backend.feedUrl !== "") {
+            backend.reload()
+        }
+    }
 
     function backToLibrary() {
         playing = false
@@ -108,6 +130,14 @@ ApplicationWindow {
                 highlighted: true
                 onClicked: { backend.feedUrl = urlField.text; backend.reload() }
             }
+        }
+
+        TextField {
+            id: searchField
+            Layout.fillWidth: true
+            enabled: backend.canSearch
+            placeholderText: backend.canSearch ? qsTr("Search books (Ctrl+F)") : qsTr("Load a library to search it")
+            onAccepted: { backend.search(text); list.forceActiveFocus() }
         }
 
         Label {
@@ -194,14 +224,14 @@ ApplicationWindow {
                 anchors.right: pivotLetter.left
                 anchors.baseline: pivotLetter.baseline
                 text: flash.word.substring(0, flash.pivot)
-                color: "#e8e8e8"
+                color: theme.foreground
                 font.pixelSize: flash.size
             }
             Text {
                 anchors.left: pivotLetter.right
                 anchors.baseline: pivotLetter.baseline
                 text: flash.word.substring(flash.pivot + 1)
-                color: "#e8e8e8"
+                color: theme.foreground
                 font.pixelSize: flash.size
             }
 
@@ -222,7 +252,7 @@ ApplicationWindow {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             height: 56
-            color: "#18181b"
+            color: theme.surface
 
             RowLayout {
                 anchors.fill: parent
@@ -272,7 +302,7 @@ ApplicationWindow {
     Rectangle {
         anchors.fill: parent
         visible: win.helpVisible
-        color: "#e00e0e10"
+        color: Qt.alpha(theme.background, 0.92)
         Column {
             anchors.centerIn: parent
             spacing: 6
@@ -283,6 +313,7 @@ ApplicationWindow {
                     ["↑ / ↓", qsTr("Faster / slower (25 wpm)")],
                     ["← / →", qsTr("One word back / forward")],
                     ["Shift + ← / →", qsTr("50 words back / forward")],
+                    ["Ctrl+F or /", qsTr("Search the library")],
                     ["Esc", qsTr("Back to the library")],
                     ["Enter / Backspace", qsTr("Open / up one level in the library")],
                     ["?", qsTr("This help")],

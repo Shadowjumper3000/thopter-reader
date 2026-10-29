@@ -25,13 +25,18 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend;
-    // A PDF on the command line opens straight in the reader, skipping the library.
-    if (app.arguments().size() > 1)
-        backend.openFile(app.arguments().at(1));
+    // A PDF on the command line opens straight in the reader, skipping the
+    // library; --search opens the library with the search box focused.
+    const QStringList args = app.arguments().mid(1);
+    const bool startInSearch = args.contains("--search");
+    for (const QString &arg : args)
+        if (!arg.startsWith("--"))
+            backend.openFile(arg);
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("startInSearch", startInSearch);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;

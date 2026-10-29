@@ -19,6 +19,7 @@ class Backend : public QObject {
     Q_PROPERTY(QUrl bookUrl READ bookUrl NOTIFY bookChanged)
     Q_PROPERTY(QString bookTitle READ bookTitle NOTIFY bookChanged)
     Q_PROPERTY(int wordCount READ wordCount NOTIFY bookChanged)
+    Q_PROPERTY(bool canSearch READ canSearch NOTIFY entriesChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -32,10 +33,12 @@ public:
     QUrl bookUrl() const { return m_bookPath.isEmpty() ? QUrl() : QUrl::fromLocalFile(m_bookPath); }
     QString bookTitle() const { return m_bookTitle; }
     int wordCount() const { return m_words.size(); }
+    bool canSearch() const { return !m_searchUrl.isEmpty(); }
 
     Q_INVOKABLE void reload();
     Q_INVOKABLE void back();
     Q_INVOKABLE void activate(int index);
+    Q_INVOKABLE void search(const QString &query);
     Q_INVOKABLE bool openFile(const QString &path, const QString &title = {});
 
     Q_INVOKABLE QString word(int i) const { return m_words.value(i); }
@@ -45,6 +48,9 @@ public:
     Q_INVOKABLE int firstWordOfPage(int page) const;
 
     static QVariantList parseFeed(const QByteArray &xml, const QUrl &base);
+    static QUrl searchLink(const QByteArray &xml, const QUrl &base);
+    static QString searchTemplate(const QByteArray &openSearchXml, const QUrl &base);
+    static QUrl fillTemplate(const QString &searchTemplate, const QString &query);
     static QStringList splitWords(const QString &text);
     static int pivotIndex(const QString &word);
 
@@ -64,6 +70,8 @@ private:
     QNetworkAccessManager m_network;
     QString m_feedUrl;
     QList<QUrl> m_history;
+    QUrl m_searchUrl;
+    QString m_searchTemplate;
     QVariantList m_entries;
     bool m_busy = false;
     QString m_error;

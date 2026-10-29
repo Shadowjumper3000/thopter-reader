@@ -1,6 +1,7 @@
 <?xml version="1.0"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Library</title>
+  <link rel="search" type="application/opensearchdescription+xml" href="/api/opds/key/search"/>
   <link rel="next" type="application/atom+xml;profile=opds-catalog" href="?pageNumber=2"/>
   <entry><title>Fiction</title>
     <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/key/libraries/1"/>
