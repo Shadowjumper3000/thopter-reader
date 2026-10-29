@@ -65,6 +65,19 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+F", "/"]; enabled: !typing; context: Qt.ApplicationShortcut; onActivated: win.focusSearch() }
     Shortcut { sequence: "Backspace"; enabled: !reading && !typing; context: Qt.ApplicationShortcut; onActivated: backend.back() }
 
+    property bool editingUrl: false
+    function editUrl() {
+        editingUrl = true
+        urlField.forceActiveFocus()
+        urlField.selectAll()
+    }
+    function loadUrl() {
+        editingUrl = false
+        backend.feedUrl = urlField.text.trim()
+        backend.reload()
+        list.forceActiveFocus()
+    }
+
     function focusSearch() {
         backToLibrary()
         searchField.forceActiveFocus()
@@ -115,29 +128,45 @@ ApplicationWindow {
             Layout.fillWidth: true
             Button {
                 text: qsTr("Back")
+                flat: true
                 enabled: backend.canGoBack
                 onClicked: backend.back()
             }
+            TextField {
+                id: searchField
+                Layout.fillWidth: true
+                enabled: backend.canSearch
+                placeholderText: backend.canSearch ? qsTr("Search books (Ctrl+F)") : qsTr("Load a library to search it")
+                onAccepted: { backend.search(text); list.forceActiveFocus() }
+            }
+            ToolButton {
+                text: "⋮"
+                font.pixelSize: 20
+                onClicked: libraryMenu.popup()
+                Menu {
+                    id: libraryMenu
+                    MenuItem { text: qsTr("Reload library"); onTriggered: backend.reload() }
+                    MenuItem { text: qsTr("Change library URL…"); onTriggered: win.editUrl() }
+                }
+            }
+        }
+
+        // The feed URL only shows until a library loads, or when asked for from the menu.
+        RowLayout {
+            Layout.fillWidth: true
+            visible: win.editingUrl || (backend.entries.length === 0 && !backend.busy)
             TextField {
                 id: urlField
                 Layout.fillWidth: true
                 placeholderText: qsTr("OPDS feed URL, e.g. https://books.example.com/api/opds/<api key>")
                 text: backend.feedUrl
-                onAccepted: { backend.feedUrl = text; backend.reload(); focus = false }
+                onAccepted: win.loadUrl()
             }
             Button {
                 text: qsTr("Load")
                 highlighted: true
-                onClicked: { backend.feedUrl = urlField.text; backend.reload() }
+                onClicked: win.loadUrl()
             }
-        }
-
-        TextField {
-            id: searchField
-            Layout.fillWidth: true
-            enabled: backend.canSearch
-            placeholderText: backend.canSearch ? qsTr("Search books (Ctrl+F)") : qsTr("Load a library to search it")
-            onAccepted: { backend.search(text); list.forceActiveFocus() }
         }
 
         Label {
