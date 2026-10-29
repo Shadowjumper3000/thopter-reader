@@ -26,6 +26,7 @@ void Backend::setFeedUrl(const QString &url) {
 
 void Backend::reload() {
     m_history.clear();
+    m_entries.clear();
     m_searchUrl.clear();
     m_searchTemplate.clear();
     const QUrl url = QUrl::fromUserInput(m_feedUrl);
@@ -88,14 +89,20 @@ void Backend::browse(const QUrl &url) {
         setBusy(false);
         if (reply->error() != QNetworkReply::NoError)
             return setError(reply->errorString());
-        m_history.append(url);
         const QByteArray xml = reply->readAll();
+        const QVariantList entries = parseFeed(xml, url);
+        if (entries.isEmpty()) {
+            // An empty section (On Deck before reading anything) is normal, so
+            // say so and stay on the list the user came from.
+            setError(xml.contains("<feed") ? tr("Nothing in there yet.") : tr("That address is not an OPDS feed."));
+            if (!m_entries.isEmpty())
+                return;
+        }
+        m_history.append(url);
         // The search link lives on the root feed, so keep it while browsing deeper.
         if (m_searchUrl.isEmpty())
             m_searchUrl = searchLink(xml, url);
-        m_entries = parseFeed(xml, url);
-        if (m_entries.isEmpty())
-            setError(tr("This feed is empty, or not an OPDS feed."));
+        m_entries = entries;
         emit entriesChanged();
     });
 }
