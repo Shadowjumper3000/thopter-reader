@@ -4,6 +4,8 @@
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QStringList>
+#include <QTimer>
+#include <functional>
 #include <QUrl>
 #include <QVariantList>
 
@@ -39,6 +41,7 @@ public:
     Q_INVOKABLE void back();
     Q_INVOKABLE void activate(int index);
     Q_INVOKABLE void search(const QString &query);
+    Q_INVOKABLE void saveProgress(int page);
     Q_INVOKABLE bool openFile(const QString &path, const QString &title = {});
 
     Q_INVOKABLE QString word(int i) const { return m_words.value(i); }
@@ -51,6 +54,8 @@ public:
     static QUrl searchLink(const QByteArray &xml, const QUrl &base);
     static QString searchTemplate(const QByteArray &openSearchXml, const QUrl &base);
     static QUrl fillTemplate(const QString &searchTemplate, const QString &query);
+    struct KavitaBook { QUrl server; QString apiKey; int series = 0, volume = 0, chapter = 0; };
+    static KavitaBook kavitaBook(const QUrl &download);
     static QStringList splitWords(const QString &text);
     static int pivotIndex(const QString &word);
 
@@ -60,10 +65,15 @@ signals:
     void busyChanged();
     void errorChanged();
     void bookChanged();
+    // The page Kavita has as read for the open book, so reading resumes there.
+    void progressLoaded(int page);
 
 private:
     void browse(const QUrl &url);
     void download(const QUrl &url, const QString &title);
+    void kavita(const QString &path, const QByteArray &body, std::function<void(const QByteArray &)> done);
+    void fetchProgress();
+    void sendProgress();
     void setBusy(bool busy);
     void setError(const QString &error);
 
@@ -76,6 +86,11 @@ private:
     bool m_busy = false;
     QString m_error;
     QString m_bookPath, m_bookTitle;
+    KavitaBook m_kavitaBook;
+    QByteArray m_token;
+    int m_libraryId = 0, m_pendingPage = -1;
+    bool m_progressReady = false;
+    QTimer m_progressTimer;
     QStringList m_words;
     QList<int> m_pageStarts;
 };

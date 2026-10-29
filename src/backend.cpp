@@ -3,6 +3,8 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkReply>
 #include <QPdfDocument>
 #include <QRegularExpression>
@@ -14,6 +16,10 @@
 
 Backend::Backend(QObject *parent) : QObject(parent) {
     m_feedUrl = QSettings().value("feedUrl").toString();
+    // Pages turn every few seconds at speed, so send only once reading settles.
+    m_progressTimer.setSingleShot(true);
+    m_progressTimer.setInterval(1500);
+    connect(&m_progressTimer, &QTimer::timeout, this, &Backend::sendProgress);
 }
 
 void Backend::setFeedUrl(const QString &url) {
@@ -48,8 +54,14 @@ void Backend::activate(int index) {
     const QString kind = entry.value("kind").toString();
     if (kind == "nav")
         browse(href);
-    else if (kind == "pdf")
+    else if (kind == "pdf") {
+        m_progressTimer.stop();
+        m_kavitaBook = kavitaBook(href);
+        m_libraryId = 0;
+        m_progressReady = false;
+        m_pendingPage = -1;
         download(href, entry.value("title").toString());
+    }
     else
         setError(tr("Only PDFs can be read, this book is %1.").arg(entry.value("type").toString()));
 }
@@ -112,7 +124,8 @@ void Backend::download(const QUrl &url, const QString &title) {
     QDir().mkpath(dir);
     const QString path = dir + "/" + QCryptographicHash::hash(url.toEncoded(), QCryptographicHash::Sha1).toHex() + ".pdf";
     if (QFileInfo::exists(path)) {
-        openFile(path, title);
+        if (openFile(path, title))
+            fetchProgress();
         return;
     }
 
@@ -129,7 +142,8 @@ void Backend::download(const QUrl &url, const QString &title) {
         QSaveFile file(path);
         if (!file.open(QIODevice::WriteOnly) || file.write(reply->readAll()) < 0 || !file.commit())
             return setError(tr("Could not save the book: %1").arg(file.errorString()));
-        openFile(path, title);
+        if (openFile(path, title))
+            fetchProgress();
     });
 }
 
@@ -155,6 +169,83 @@ bool Backend::openFile(const QString &path, const QString &title) {
     m_bookTitle = title.isEmpty() ? QFileInfo(path).completeBaseName() : title;
     emit bookChanged();
     return true;
+}
+
+// Kavita's OPDS download links carry the ids its reading-progress API wants:
+// <server>/api/opds/<api key>/series/<id>/volume/<id>/chapter/<id>/download/...
+Backend::KavitaBook Backend::kavitaBook(const QUrl &download) {
+    static const QRegularExpression link(R"re(^(.*)/api/opds/([^/]+)/series/(\d+)/volume/(\d+)/chapter/(\d+)/)re");
+    const auto m = link.match(download.toString());
+    if (!m.hasMatch())
+        return {};
+    return {QUrl(m.captured(1)), m.captured(2), m.captured(3).toInt(), m.captured(4).toInt(), m.captured(5).toInt()};
+}
+
+// Calls Kavita's API as the feed's user. The OPDS API key buys a session token
+// once; a rejected token is dropped so the next call signs in again.
+void Backend::kavita(const QString &path, const QByteArray &body, std::function<void(const QByteArray &)> done) {
+    const KavitaBook book = m_kavitaBook;
+    if (book.chapter == 0)
+        return;
+    if (m_token.isEmpty()) {
+        QUrl auth(book.server.toString() + "/api/plugin/authenticate");
+        auth.setQuery("apiKey=" + book.apiKey + "&pluginName=blitz");
+        QNetworkReply *reply = m_network.post(QNetworkRequest(auth), QByteArray());
+        connect(reply, &QNetworkReply::finished, this, [this, reply, path, body, done] {
+            reply->deleteLater();
+            m_token = QJsonDocument::fromJson(reply->readAll()).object().value("token").toString().toUtf8();
+            if (m_token.isEmpty())
+                return setError(tr("Kavita refused the API key, so reading progress is not synced."));
+            kavita(path, body, done);
+        });
+        return;
+    }
+    QNetworkRequest request(QUrl(book.server.toString() + path));
+    request.setRawHeader("Authorization", "Bearer " + m_token);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    QNetworkReply *reply = body.isNull() ? m_network.get(request) : m_network.post(request, body);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, done] {
+        reply->deleteLater();
+        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401)
+            m_token.clear();
+        if (reply->error() == QNetworkReply::NoError)
+            done(reply->readAll());
+    });
+}
+
+void Backend::fetchProgress() {
+    const int chapter = m_kavitaBook.chapter;
+    kavita(QString("/api/series/%1").arg(m_kavitaBook.series), QByteArray(), [this](const QByteArray &json) {
+        m_libraryId = QJsonDocument::fromJson(json).object().value("libraryId").toInt();
+    });
+    kavita(QString("/api/reader/get-progress?chapterId=%1").arg(chapter), QByteArray(), [this, chapter](const QByteArray &json) {
+        if (chapter != m_kavitaBook.chapter)
+            return;
+        const int page = QJsonDocument::fromJson(json).object().value("pageNum").toInt();
+        // Until now saves were held back, so opening a book at page 1 never
+        // overwrites the page Kavita already had.
+        m_progressReady = true;
+        if (page > 0)
+            emit progressLoaded(page);
+        else if (m_pendingPage >= 0)
+            m_progressTimer.start();
+    });
+}
+
+void Backend::saveProgress(int page) {
+    if (m_kavitaBook.chapter == 0 || page < 0)
+        return;
+    m_pendingPage = page;
+    m_progressTimer.start();
+}
+
+void Backend::sendProgress() {
+    if (!m_progressReady || m_libraryId == 0 || m_pendingPage < 0)
+        return;
+    const QJsonObject progress{{"volumeId", m_kavitaBook.volume}, {"chapterId", m_kavitaBook.chapter},
+                               {"seriesId", m_kavitaBook.series}, {"libraryId", m_libraryId},
+                               {"pageNum", m_pendingPage}};
+    kavita("/api/reader/progress", QJsonDocument(progress).toJson(QJsonDocument::Compact), [](const QByteArray &) {});
 }
 
 double Backend::pauseFactor(int i) const {

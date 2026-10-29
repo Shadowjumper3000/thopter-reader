@@ -55,6 +55,17 @@ private slots:
                  QString("https://books.example.com/api/opds/key/series?query=dune%20%26%20co"));
     }
 
+    void readsKavitaIdsFromDownloadLink()
+    {
+        const auto book = Backend::kavitaBook(QUrl("https://books.example.com/api/opds/KEY/series/9/volume/8/chapter/7/download/Flowers.pdf"));
+        QCOMPARE(book.server, QUrl("https://books.example.com"));
+        QCOMPARE(book.apiKey, QString("KEY"));
+        QCOMPARE(book.series, 9);
+        QCOMPARE(book.volume, 8);
+        QCOMPARE(book.chapter, 7);
+        QCOMPARE(Backend::kavitaBook(QUrl("https://example.com/other.pdf")).chapter, 0);
+    }
+
     void opensPdfAndMapsPages()
     {
         const QString pdf = QFINDTESTDATA("sample.pdf");

@@ -33,8 +33,20 @@ ApplicationWindow {
 
     Connections {
         target: backend
+        function onProgressLoaded(page) {
+            win.pos = backend.firstWordOfPage(page)
+            if (!win.speedMode)
+                pdfView.goToPage(page)
+        }
         function onBookChanged() { win.reading = true; win.pos = 0; win.playing = false; win.speedMode = backend.wordCount > 0 }
     }
+
+    // The page Kavita should show as read; the last word counts as the whole book.
+    property int readingPage: !reading ? -1
+        : !speedMode ? pdfView.currentPage
+        : pos >= backend.wordCount - 1 ? pdfDoc.pageCount
+        : backend.pageOfWord(pos)
+    onReadingPageChanged: backend.saveProgress(readingPage)
 
     function step(delta) { pos = Math.max(0, Math.min(backend.wordCount - 1, pos + delta)) }
     function toggleMode() {
