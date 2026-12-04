@@ -9,8 +9,8 @@
 #include <QUrl>
 #include <QVariantList>
 
-// Browses an OPDS catalog (Kavita, Komga, Calibre-Web), downloads a PDF into
-// the cache, and splits its text into words for the speed reader.
+// Browses an OPDS catalog (Kavita, Komga, Calibre-Web), downloads a PDF or EPUB
+// into the cache, and splits its text into words for the speed reader.
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString feedUrl READ feedUrl WRITE setFeedUrl NOTIFY feedUrlChanged)
@@ -21,6 +21,8 @@ class Backend : public QObject {
     Q_PROPERTY(QUrl bookUrl READ bookUrl NOTIFY bookChanged)
     Q_PROPERTY(QString bookTitle READ bookTitle NOTIFY bookChanged)
     Q_PROPERTY(int wordCount READ wordCount NOTIFY bookChanged)
+    Q_PROPERTY(int pageCount READ pageCount NOTIFY bookChanged)
+    Q_PROPERTY(bool isEpub READ isEpub NOTIFY bookChanged)
     Q_PROPERTY(bool canSearch READ canSearch NOTIFY entriesChanged)
 
 public:
@@ -35,6 +37,8 @@ public:
     QUrl bookUrl() const { return m_bookPath.isEmpty() ? QUrl() : QUrl::fromLocalFile(m_bookPath); }
     QString bookTitle() const { return m_bookTitle; }
     int wordCount() const { return m_words.size(); }
+    int pageCount() const { return m_pageStarts.size(); }
+    bool isEpub() const { return !m_sections.isEmpty(); }
     bool canSearch() const { return !m_searchUrl.isEmpty(); }
 
     Q_INVOKABLE void reload();
@@ -49,6 +53,7 @@ public:
     Q_INVOKABLE double pauseFactor(int i) const;
     Q_INVOKABLE int pageOfWord(int i) const;
     Q_INVOKABLE int firstWordOfPage(int page) const;
+    Q_INVOKABLE QString sectionText(int i) const { return m_sections.value(i); }
 
     static QVariantList parseFeed(const QByteArray &xml, const QUrl &base);
     static QUrl searchLink(const QByteArray &xml, const QUrl &base);
@@ -57,6 +62,7 @@ public:
     struct KavitaBook { QUrl server; QString apiKey; int series = 0, volume = 0, chapter = 0; };
     static KavitaBook kavitaBook(const QUrl &download);
     static QStringList splitWords(const QString &text);
+    static QStringList epubSections(const QString &path);
     static int pivotIndex(const QString &word);
 
 signals:
@@ -70,7 +76,7 @@ signals:
 
 private:
     void browse(const QUrl &url);
-    void download(const QUrl &url, const QString &title);
+    void download(const QUrl &url, const QString &title, const QString &suffix);
     void kavita(const QString &path, const QByteArray &body, std::function<void(const QByteArray &)> done);
     void fetchProgress();
     void sendProgress();
@@ -93,4 +99,5 @@ private:
     QTimer m_progressTimer;
     QStringList m_words;
     QList<int> m_pageStarts;
+    QStringList m_sections;
 };

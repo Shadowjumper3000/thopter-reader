@@ -1,4 +1,4 @@
-QT += core gui network pdf testlib
+QT += core core-private gui network pdf testlib
 CONFIG += c++17 testcase
 TARGET = blitz_tests
 TEMPLATE = app

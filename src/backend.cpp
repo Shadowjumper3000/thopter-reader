@@ -11,7 +11,9 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTextDocument>
 #include <QXmlStreamReader>
+#include <private/qzipreader_p.h>
 #include <algorithm>
 
 Backend::Backend(QObject *parent) : QObject(parent) {
@@ -54,16 +56,16 @@ void Backend::activate(int index) {
     const QString kind = entry.value("kind").toString();
     if (kind == "nav")
         browse(href);
-    else if (kind == "pdf") {
+    else if (kind == "pdf" || kind == "epub") {
         m_progressTimer.stop();
         m_kavitaBook = kavitaBook(href);
         m_libraryId = 0;
         m_progressReady = false;
         m_pendingPage = -1;
-        download(href, entry.value("title").toString());
+        download(href, entry.value("title").toString(), kind);
     }
     else
-        setError(tr("Only PDFs can be read, this book is %1.").arg(entry.value("type").toString()));
+        setError(tr("Only PDFs and EPUBs can be read, this book is %1.").arg(entry.value("type").toString()));
 }
 
 void Backend::search(const QString &query) {
@@ -102,7 +104,10 @@ void Backend::browse(const QUrl &url) {
         if (reply->error() != QNetworkReply::NoError)
             return setError(reply->errorString());
         const QByteArray xml = reply->readAll();
-        const QVariantList entries = parseFeed(xml, url);
+        // Links resolve against where the feed really came from. Following them from an
+        // http:// feed URL would hit the https redirect every time, and a redirect turns
+        // the POSTs of the Kavita API into GETs.
+        const QVariantList entries = parseFeed(xml, reply->url());
         if (entries.isEmpty()) {
             // An empty section (On Deck before reading anything) is normal, so
             // say so and stay on the list the user came from.
@@ -113,16 +118,16 @@ void Backend::browse(const QUrl &url) {
         m_history.append(url);
         // The search link lives on the root feed, so keep it while browsing deeper.
         if (m_searchUrl.isEmpty())
-            m_searchUrl = searchLink(xml, url);
+            m_searchUrl = searchLink(xml, reply->url());
         m_entries = entries;
         emit entriesChanged();
     });
 }
 
-void Backend::download(const QUrl &url, const QString &title) {
+void Backend::download(const QUrl &url, const QString &title, const QString &suffix) {
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     QDir().mkpath(dir);
-    const QString path = dir + "/" + QCryptographicHash::hash(url.toEncoded(), QCryptographicHash::Sha1).toHex() + ".pdf";
+    const QString path = dir + "/" + QCryptographicHash::hash(url.toEncoded(), QCryptographicHash::Sha1).toHex() + "." + suffix;
     if (QFileInfo::exists(path)) {
         if (openFile(path, title))
             fetchProgress();
@@ -147,28 +152,83 @@ void Backend::download(const QUrl &url, const QString &title) {
     });
 }
 
-// shortcut: text is extracted on the UI thread, so a huge PDF freezes the window
+// shortcut: text is extracted on the UI thread, so a huge book freezes the window
 // for a moment; move to QtConcurrent if that gets annoying.
 bool Backend::openFile(const QString &path, const QString &title) {
-    QPdfDocument doc;
-    if (doc.load(path) != QPdfDocument::Error::None) {
-        setError(tr("Could not open %1 as a PDF.").arg(QFileInfo(path).fileName()));
-        return false;
+    QStringList pages;
+    const bool epub = QFileInfo(path).suffix().compare("epub", Qt::CaseInsensitive) == 0;
+    if (epub) {
+        pages = epubSections(path);
+        if (pages.isEmpty()) {
+            setError(tr("Could not open %1 as an EPUB.").arg(QFileInfo(path).fileName()));
+            return false;
+        }
+    } else {
+        QPdfDocument doc;
+        if (doc.load(path) != QPdfDocument::Error::None) {
+            setError(tr("Could not open %1 as a PDF.").arg(QFileInfo(path).fileName()));
+            return false;
+        }
+        for (int page = 0; page < doc.pageCount(); ++page)
+            pages.append(doc.getAllText(page).text());
     }
     m_words.clear();
     m_pageStarts.clear();
-    for (int page = 0; page < doc.pageCount(); ++page) {
+    m_sections = epub ? pages : QStringList();
+    for (const QString &page : pages) {
         m_pageStarts.append(m_words.size());
-        m_words += splitWords(doc.getAllText(page).text());
+        m_words += splitWords(page);
     }
     if (m_words.isEmpty())
-        setError(tr("This PDF has no text layer (a scan?), so only normal reading works."));
+        setError(epub ? tr("This EPUB has no text.") : tr("This PDF has no text layer (a scan?), so only normal reading works."));
     else
         setError({});
     m_bookPath = QFileInfo(path).absoluteFilePath();
     m_bookTitle = title.isEmpty() ? QFileInfo(path).completeBaseName() : title;
     emit bookChanged();
     return true;
+}
+
+// The plain text of each spine item, in reading order. Each one counts as a
+// page, which is also how Kavita numbers an EPUB's reading progress. Empty when
+// the file is not a readable EPUB.
+QStringList Backend::epubSections(const QString &path) {
+    QZipReader zip(path);
+    if (!zip.isReadable())
+        return {};
+    QString opfPath;
+    QXmlStreamReader container(zip.fileData("META-INF/container.xml"));
+    while (!container.atEnd() && opfPath.isEmpty())
+        if (container.readNext() == QXmlStreamReader::StartElement && container.name() == u"rootfile")
+            opfPath = container.attributes().value("full-path").toString();
+    if (opfPath.isEmpty())
+        return {};
+
+    const QString opfDir = QFileInfo(opfPath).path() + "/";
+    QHash<QString, QString> manifest;
+    QStringList spine;
+    QXmlStreamReader opf(zip.fileData(opfPath));
+    while (!opf.atEnd()) {
+        if (opf.readNext() != QXmlStreamReader::StartElement)
+            continue;
+        const auto a = opf.attributes();
+        if (opf.name() == u"item")
+            manifest.insert(a.value("id").toString(), a.value("href").toString());
+        else if (opf.name() == u"itemref")
+            spine.append(a.value("idref").toString());
+    }
+
+    QStringList sections;
+    for (const QString &id : spine) {
+        const QString file = QDir::cleanPath(opfDir + QUrl::fromPercentEncoding(manifest.value(id).toUtf8()));
+        // shortcut: assumes UTF-8, as nearly all EPUBs are; decode by the XML header if a UTF-16 book turns up.
+        // QTextDocument rather than an XML parser, as books use HTML entities like &nbsp; that XML rejects.
+        QTextDocument html;
+        html.setHtml(QString::fromUtf8(zip.fileData(file)));
+        // Images come through as a placeholder character that would flash as a word.
+        sections.append(html.toPlainText().remove(QChar::ObjectReplacementCharacter).replace(QChar('\n'), "\n\n"));
+    }
+    return sections;
 }
 
 // Kavita's OPDS download links carry the ids its reading-progress API wants:
@@ -194,8 +254,11 @@ void Backend::kavita(const QString &path, const QByteArray &body, std::function<
         connect(reply, &QNetworkReply::finished, this, [this, reply, path, body, done] {
             reply->deleteLater();
             m_token = QJsonDocument::fromJson(reply->readAll()).object().value("token").toString().toUtf8();
-            if (m_token.isEmpty())
-                return setError(tr("Kavita refused the API key, so reading progress is not synced."));
+            if (m_token.isEmpty()) {
+                const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                return setError(status == 401 ? tr("Kavita refused the API key, so reading progress is not synced.")
+                                              : tr("Could not sign in to Kavita (%1), so reading progress is not synced.").arg(reply->errorString()));
+            }
             kavita(path, body, done);
         });
         return;
@@ -301,7 +364,7 @@ QVariantList Backend::parseFeed(const QByteArray &xml, const QUrl &base) {
             inEntry = false;
             if (!acqHref.isEmpty())
                 entries.append(QVariantMap{{"title", title}, {"href", acqHref}, {"type", acqType},
-                                           {"kind", acqType.contains("pdf") ? "pdf" : "other"}});
+                                           {"kind", acqType.contains("pdf") ? "pdf" : acqType.contains("epub") ? "epub" : "other"}});
             else if (!navHref.isEmpty())
                 entries.append(QVariantMap{{"title", title}, {"href", navHref}, {"kind", "nav"}});
         }
@@ -352,12 +415,10 @@ QStringList Backend::splitWords(const QString &text) {
     return words;
 }
 
-// The optimal recognition point: the letter the eye fixes on, slightly left
-// of the middle, which is drawn in the accent and kept at the center.
+// The middle letter (left of middle for even lengths), which is drawn in the
+// accent and kept at the center, as speed-reader.com does.
 int Backend::pivotIndex(const QString &word) {
-    const int n = word.size();
-    const int index = n <= 1 ? 0 : n <= 5 ? 1 : n <= 9 ? 2 : n <= 13 ? 3 : 4;
-    return std::min(index, std::max(0, n - 1));
+    return std::max(0, (int(word.size()) - 1) / 2);
 }
 
 void Backend::setBusy(bool busy) {

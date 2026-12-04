@@ -1,7 +1,11 @@
 #include <QDir>
 #include <QFile>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <private/qzipwriter_p.h>
 
 #include "backend.h"
 #include "theme.h"
@@ -10,13 +14,13 @@ class BlitzTests : public QObject {
     Q_OBJECT
 
 private slots:
-    void pivotSitsLeftOfMiddle()
+    void pivotIsTheMiddleLetter()
     {
         QCOMPARE(Backend::pivotIndex(""), 0);
         QCOMPARE(Backend::pivotIndex("a"), 0);
         QCOMPARE(Backend::pivotIndex("read"), 1);
-        QCOMPARE(Backend::pivotIndex("reading"), 2);
-        QCOMPARE(Backend::pivotIndex("extraordinarily"), 4);
+        QCOMPARE(Backend::pivotIndex("reading"), 3);
+        QCOMPARE(Backend::pivotIndex("extraordinarily"), 7);
     }
 
     void splitRejoinsLineBreakHyphens()
@@ -31,16 +35,17 @@ private slots:
         QVERIFY(feed.open(QIODevice::ReadOnly));
         const QByteArray xml = feed.readAll();
         const auto entries = Backend::parseFeed(xml, QUrl("https://books.example.com/api/opds/key"));
-        QCOMPARE(entries.size(), 4);
+        QCOMPARE(entries.size(), 5);
         auto e = [&](int i, const char *k) { return entries[i].toMap().value(k).toString(); };
         QCOMPARE(e(0, "kind"), QString("nav"));
         QCOMPARE(e(0, "href"), QString("https://books.example.com/api/opds/key/libraries/1"));
         QCOMPARE(e(1, "title"), QString("Dune"));
         QCOMPARE(e(1, "kind"), QString("pdf"));
         QCOMPARE(e(1, "href"), QString("https://books.example.com/dl/1.pdf"));
-        QCOMPARE(e(2, "kind"), QString("other"));
-        QCOMPARE(e(3, "kind"), QString("nav"));
-        QCOMPARE(e(3, "href"), QString("https://books.example.com/api/opds/key?pageNumber=2"));
+        QCOMPARE(e(2, "kind"), QString("epub"));
+        QCOMPARE(e(3, "kind"), QString("other"));
+        QCOMPARE(e(4, "kind"), QString("nav"));
+        QCOMPARE(e(4, "href"), QString("https://books.example.com/api/opds/key?pageNumber=2"));
     }
 
     void findsSearchTemplate()
@@ -66,6 +71,29 @@ private slots:
         QCOMPARE(Backend::kavitaBook(QUrl("https://example.com/other.pdf")).chapter, 0);
     }
 
+    void linksResolveAgainstTheRedirectedFeed()
+    {
+        // Stands in for the http to https redirect, which only a real request exercises.
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, this, [&server] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+                const bool feed = socket->readAll().startsWith("GET /final/");
+                const QByteArray body = "<feed><entry><title>A</title><link rel=\"http://opds-spec.org/acquisition\" type=\"application/pdf\" href=\"a.pdf\"/></entry></feed>";
+                socket->write(feed ? "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body
+                                   : QByteArray("HTTP/1.1 301 Moved\r\nConnection: close\r\nLocation: /final/feed\r\nContent-Length: 0\r\n\r\n"));
+                socket->disconnectFromHost();
+            });
+        });
+        Backend backend;
+        QSignalSpy loaded(&backend, &Backend::entriesChanged);
+        backend.setFeedUrl(QString("http://127.0.0.1:%1/start").arg(server.serverPort()));
+        backend.reload();
+        QVERIFY(loaded.wait(5000));
+        QCOMPARE(backend.entries().value(0).toMap().value("href").toUrl().path(), QString("/final/a.pdf"));
+    }
+
     void opensPdfAndMapsPages()
     {
         const QString pdf = QFINDTESTDATA("sample.pdf");
@@ -78,6 +106,53 @@ private slots:
         QVERIFY(second > 0);
         QCOMPARE(backend.pageOfWord(second), 1);
         QCOMPARE(backend.pageOfWord(second - 1), 0);
+    }
+
+    void opensEpubInSpineOrder()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("book.EPUB");
+        {
+            QZipWriter zip(path);
+            zip.addFile("mimetype", QByteArray("application/epub+zip"));
+            zip.addFile("META-INF/container.xml", QByteArray("<container><rootfiles><rootfile full-path=\"OPS/content.opf\"/></rootfiles></container>"));
+            zip.addFile("OPS/content.opf", QByteArray("<package><manifest>"
+                "<item id=\"a\" href=\"text/one%20a.xhtml\"/><item id=\"b\" href=\"text/two.xhtml\"/><item id=\"c\" href=\"cover.xhtml\"/>"
+                "</manifest><spine><itemref idref=\"c\"/><itemref idref=\"b\"/><itemref idref=\"a\"/></spine></package>"));
+            zip.addFile("OPS/cover.xhtml", QByteArray("<html><body><img src=\"c.png\"/></body></html>"));
+            zip.addFile("OPS/text/two.xhtml", QByteArray("<html><head><title>Hidden</title><style>p{}</style></head><body><p>Second&nbsp;caf\xc3\xa9</p><p>&amp; more</p></body></html>"));
+            zip.addFile("OPS/text/one a.xhtml", QByteArray("<html><body><p>Third.</p></body></html>"));
+        }
+        Backend backend;
+        QVERIFY(backend.openFile(path));
+        QVERIFY(backend.isEpub());
+        QCOMPARE(backend.pageCount(), 3);
+        QCOMPARE(backend.wordCount(), 5);
+        QCOMPARE(backend.word(0), QString("Second"));
+        QCOMPARE(backend.word(1), QString::fromUtf8("caf\xc3\xa9"));
+        QCOMPARE(backend.word(2), QString("&"));
+        QCOMPARE(backend.word(3), QString("more"));
+        QCOMPARE(backend.firstWordOfPage(2), 4);
+        QCOMPARE(backend.pageOfWord(0), 1);
+        QCOMPARE(backend.sectionText(0), QString());
+        QVERIFY(backend.sectionText(1).contains("\n\n"));
+        QVERIFY(!backend.sectionText(1).contains("Hidden"));
+
+        // Opening a PDF afterwards must not stay in EPUB mode.
+        QVERIFY(backend.openFile(QFINDTESTDATA("sample.pdf")));
+        QVERIFY(!backend.isEpub());
+    }
+
+    void rejectsFileThatIsNotAnEpub()
+    {
+        QTemporaryDir dir;
+        QFile file(dir.filePath("bad.epub"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("not a zip");
+        file.close();
+        Backend backend;
+        QVERIFY(!backend.openFile(file.fileName()));
+        QVERIFY(!backend.error().isEmpty());
     }
 
     void themeFallsBack()

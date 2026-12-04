@@ -36,31 +36,42 @@ ApplicationWindow {
         function onProgressLoaded(page) {
             win.pos = backend.firstWordOfPage(page)
             if (!win.speedMode)
-                pdfView.goToPage(page)
+                win.goToPage(page)
         }
-        function onBookChanged() { win.reading = true; win.pos = 0; win.playing = false; win.speedMode = backend.wordCount > 0 }
+        function onBookChanged() {
+            win.reading = true; win.pos = 0; win.playing = false; win.speedMode = backend.wordCount > 0
+            // Otherwise the search box keeps the keyboard and swallows Space and M.
+            reader.forceActiveFocus()
+        }
     }
 
     // The page Kavita should show as read; the last word counts as the whole book.
     property int readingPage: !reading ? -1
-        : !speedMode ? pdfView.currentPage
-        : pos >= backend.wordCount - 1 ? pdfDoc.pageCount
+        : !speedMode ? normalPage
+        : pos >= backend.wordCount - 1 ? backend.pageCount
         : backend.pageOfWord(pos)
     onReadingPageChanged: backend.saveProgress(readingPage)
 
     function step(delta) { pos = Math.max(0, Math.min(backend.wordCount - 1, pos + delta)) }
+    property int normalPage: backend.isEpub ? epubView.currentSection : pdfView.currentPage
+    function goToPage(page) {
+        if (backend.isEpub)
+            epubView.positionViewAtIndex(page, ListView.Beginning)
+        else
+            pdfView.goToPage(page)
+    }
     function toggleMode() {
         playing = false
         if (speedMode) {
-            pdfView.goToPage(backend.pageOfWord(pos))
+            // Shown first, as a hidden list has nothing laid out to position.
+            speedMode = false
+            goToPage(backend.pageOfWord(pos))
         } else if (backend.wordCount > 0) {
             // Resume where the eyes were, unless the page did not change.
-            if (pdfView.currentPage !== backend.pageOfWord(pos))
-                pos = backend.firstWordOfPage(pdfView.currentPage)
-        } else {
-            return
+            if (normalPage !== backend.pageOfWord(pos))
+                pos = backend.firstWordOfPage(normalPage)
+            speedMode = true
         }
-        speedMode = !speedMode
     }
 
     Shortcut { sequence: "?"; enabled: !typing; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
@@ -73,6 +84,9 @@ ApplicationWindow {
     Shortcut { sequence: "Right"; enabled: reading && speedMode; context: Qt.ApplicationShortcut; onActivated: step(1) }
     Shortcut { sequence: "Shift+Left"; enabled: reading && speedMode; context: Qt.ApplicationShortcut; onActivated: step(-50) }
     Shortcut { sequence: "Shift+Right"; enabled: reading && speedMode; context: Qt.ApplicationShortcut; onActivated: step(50) }
+    Shortcut { sequence: "Up"; enabled: reading && !speedMode && backend.isEpub; context: Qt.ApplicationShortcut; onActivated: epubScroll.decrease() }
+    Shortcut { sequence: "Down"; enabled: reading && !speedMode && backend.isEpub; context: Qt.ApplicationShortcut; onActivated: epubScroll.increase() }
+    Shortcut { sequence: "L"; enabled: reading && !typing; context: Qt.ApplicationShortcut; onActivated: backToLibrary() }
     Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible ? win.helpVisible = false : win.typing ? list.forceActiveFocus() : backToLibrary() }
     Shortcut { sequences: ["Ctrl+F", "/"]; enabled: !typing; context: Qt.ApplicationShortcut; onActivated: win.focusSearch() }
     Shortcut { sequence: "Backspace"; enabled: !reading && !typing; context: Qt.ApplicationShortcut; onActivated: backend.back() }
@@ -97,7 +111,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
-        // A PDF given on the command line was opened before this window existed.
+        // A book given on the command line was opened before this window existed.
         if (backend.bookUrl.toString() !== "") {
             reading = true
             speedMode = backend.wordCount > 0
@@ -112,6 +126,7 @@ ApplicationWindow {
     function backToLibrary() {
         playing = false
         reading = false
+        list.forceActiveFocus()
         if (backend.entries.length === 0 && backend.feedUrl !== "")
             backend.reload()
     }
@@ -208,8 +223,8 @@ ApplicationWindow {
                 highlighted: ListView.isCurrentItem
                 opacity: modelData.kind === "other" ? 0.5 : 1
                 text: modelData.kind === "nav" ? modelData.title + "  ›"
-                    : modelData.kind === "pdf" ? modelData.title
-                    : qsTr("%1 (not a PDF)").arg(modelData.title)
+                    : modelData.kind === "other" ? qsTr("%1 (not a PDF or EPUB)").arg(modelData.title)
+                    : modelData.title
                 onClicked: backend.activate(index)
             }
         }
@@ -217,17 +232,46 @@ ApplicationWindow {
 
     // Reader
     Item {
+        id: reader
         anchors.fill: parent
         visible: win.reading
 
-        PdfDocument { id: pdfDoc; source: backend.bookUrl }
+        PdfDocument { id: pdfDoc; source: backend.isEpub ? "" : backend.bookUrl }
 
         PdfMultiPageView {
             id: pdfView
             anchors.fill: parent
             anchors.bottomMargin: bar.height
-            visible: !win.speedMode
+            visible: !win.speedMode && !backend.isEpub
             document: pdfDoc
+        }
+
+        ListView {
+            id: epubView
+            anchors.fill: parent
+            anchors.bottomMargin: bar.height
+            visible: !win.speedMode && backend.isEpub
+            clip: true
+            model: backend.isEpub ? backend.pageCount : 0
+            property int currentSection: Math.max(0, indexAt(width / 2, contentY + 1))
+            ScrollBar.vertical: ScrollBar { id: epubScroll; stepSize: 80 / Math.max(1, epubView.contentHeight) }
+            delegate: Text {
+                required property int index
+                // Centered with padding, as a delegate's x is lost when the list is built hidden.
+                width: epubView.width
+                leftPadding: Math.max(24, (epubView.width - 720) / 2)
+                rightPadding: leftPadding
+                // Never zero tall: an empty section (a cover page) would confuse indexAt.
+                height: Math.max(1, implicitHeight)
+                topPadding: text === "" ? 0 : 24
+                bottomPadding: text === "" ? 0 : 24
+                text: backend.sectionText(index)
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: theme.foreground
+                font.pixelSize: 18
+                lineHeight: 1.3
+            }
         }
 
         Item {
@@ -253,27 +297,30 @@ ApplicationWindow {
                 }
             }
 
+            // One weight for every letter, as on speed-reader.com: only the colour marks the pivot.
+            // The baseline comes from the font alone, so a word with fallback glyphs cannot shift it.
+            FontMetrics { id: metrics; font.pixelSize: flash.size; font.weight: Font.Medium }
             Text {
                 id: pivotLetter
-                anchors.centerIn: parent
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: Math.round(flash.height / 2 + metrics.xHeight / 2) - baselineOffset
                 text: flash.word.charAt(flash.pivot)
                 color: theme.accent
-                font.pixelSize: flash.size
-                font.bold: true
+                font: metrics.font
             }
             Text {
                 anchors.right: pivotLetter.left
                 anchors.baseline: pivotLetter.baseline
                 text: flash.word.substring(0, flash.pivot)
                 color: theme.foreground
-                font.pixelSize: flash.size
+                font: metrics.font
             }
             Text {
                 anchors.left: pivotLetter.right
                 anchors.baseline: pivotLetter.baseline
                 text: flash.word.substring(flash.pivot + 1)
                 color: theme.foreground
-                font.pixelSize: flash.size
+                font: metrics.font
             }
 
             Label {
@@ -332,8 +379,8 @@ ApplicationWindow {
                 Item { visible: !win.speedMode; Layout.fillWidth: true }
                 Label {
                     text: win.speedMode
-                        ? qsTr("p. %1/%2").arg(backend.pageOfWord(win.pos) + 1).arg(pdfDoc.pageCount)
-                        : qsTr("p. %1/%2").arg(pdfView.currentPage + 1).arg(pdfDoc.pageCount)
+                        ? qsTr("p. %1/%2").arg(backend.pageOfWord(win.pos) + 1).arg(backend.pageCount)
+                        : qsTr("p. %1/%2").arg(win.normalPage + 1).arg(backend.pageCount)
                     opacity: 0.7
                 }
             }
@@ -355,7 +402,7 @@ ApplicationWindow {
                     ["← / →", qsTr("One word back / forward")],
                     ["Shift + ← / →", qsTr("50 words back / forward")],
                     ["Ctrl+F or /", qsTr("Search the library")],
-                    ["Esc", qsTr("Back to the library")],
+                    ["L or Esc", qsTr("Back to the library")],
                     ["Enter / Backspace", qsTr("Open / up one level in the library")],
                     ["?", qsTr("This help")],
                     ["Q", qsTr("Quit")]

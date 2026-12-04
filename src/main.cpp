@@ -1,4 +1,4 @@
-// blitz — speed-read PDFs from your OPDS library, one word at a time.
+// blitz — speed-read PDFs and EPUBs from your OPDS library, one word at a time.
 
 #include <QGuiApplication>
 #include <QIcon>
@@ -25,7 +25,7 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend;
-    // A PDF on the command line opens straight in the reader, skipping the
+    // A book on the command line opens straight in the reader, skipping the
     // library; --search opens the library with the search box focused.
     const QStringList args = app.arguments().mid(1);
     const bool startInSearch = args.contains("--search");
