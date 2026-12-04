@@ -11,7 +11,7 @@
 #include "backend.h"
 #include "theme.h"
 
-class BlitzTests : public QObject {
+class ThopterReaderTests : public QObject {
     Q_OBJECT
 
 private slots:
@@ -247,5 +247,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(BlitzTests)
-#include "blitz_tests.moc"
+QTEST_MAIN(ThopterReaderTests)
+#include "thopter-reader_tests.moc"

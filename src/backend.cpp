@@ -322,7 +322,7 @@ void Backend::kavita(const KavitaBook &book, const QString &path, const QByteArr
         return;
     if (m_token.isEmpty()) {
         QUrl auth(book.server.toString() + "/api/plugin/authenticate");
-        auth.setQuery("apiKey=" + book.apiKey + "&pluginName=blitz");
+        auth.setQuery("apiKey=" + book.apiKey + "&pluginName=thopter-reader");
         QNetworkReply *reply = m_network.post(QNetworkRequest(auth), QByteArray());
         connect(reply, &QNetworkReply::finished, this, [this, reply, book, path, body, done] {
             reply->deleteLater();

@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Blitz
+Name=Thopter Reader
 Comment=Speed-read PDFs and EPUBs from your OPDS library, one word at a time
-Exec=blitz %f
-Icon=blitz
+Exec=thopter-reader %f
+Icon=thopter-reader
 MimeType=application/pdf;application/epub+zip;
 Terminal=false
 Categories=Office;Viewer;
-StartupWMClass=blitz
+StartupWMClass=thopter-reader

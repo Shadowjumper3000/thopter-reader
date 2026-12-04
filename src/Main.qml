@@ -12,7 +12,7 @@ ApplicationWindow {
     minimumWidth: 640
     minimumHeight: 460
     visible: true
-    title: reading ? backend.bookTitle + " — Blitz" : "Blitz"
+    title: reading ? backend.bookTitle + " — Thopter Reader" : "Thopter Reader"
     color: theme.background
 
     Material.theme: theme.dark ? Material.Dark : Material.Light

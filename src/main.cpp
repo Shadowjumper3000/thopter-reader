@@ -1,4 +1,4 @@
-// blitz — speed-read PDFs and EPUBs from your OPDS library, one word at a time.
+// thopter-reader — speed-read PDFs and EPUBs from your OPDS library, one word at a time.
 
 #include <QGuiApplication>
 #include <QIcon>
@@ -12,14 +12,14 @@
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("blitz");
-    app.setOrganizationName("blitz");
+    app.setApplicationName("thopter-reader");
+    app.setOrganizationName("thopter-reader");
     app.setApplicationVersion("0.1.0");
 
-    // Matches the window to blitz.desktop, so the compositor (Wayland app_id)
+    // Matches the window to thopter-reader.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon.
-    app.setDesktopFileName("blitz");
-    app.setWindowIcon(QIcon::fromTheme("blitz"));
+    app.setDesktopFileName("thopter-reader");
+    app.setWindowIcon(QIcon::fromTheme("thopter-reader"));
 
     QQuickStyle::setStyle("Material");
 

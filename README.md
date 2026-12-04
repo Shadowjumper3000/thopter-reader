@@ -1,23 +1,23 @@
-# Blitz
+# Thopter Reader
 
-![Blitz flashing one word](docs/screenshot.png)
+![Thopter Reader flashing one word](docs/screenshot.png)
 
-Speed-read PDFs and EPUBs from your own book server. Blitz browses any OPDS catalog
+Speed-read PDFs and EPUBs from your own book server. Thopter Reader browses any OPDS catalog
 (Kavita, Komga, Calibre-Web), downloads the book you pick, and flashes it one
 word at a time with the fixation letter held at the center in the Omarchy
 accent. Colors follow the Omarchy theme live. Press M to drop back to the normal page view at the same spot.
 
 ```sh
-bin/build && build/blitz            # library
-build/blitz book.epub               # straight into the reader
-build/blitz --search                # library with the search box focused
-bin/test                            # unit tests, offscreen
-bin/install                         # package it into the app launcher
+bin/build && build/thopter-reader           # library
+build/thopter-reader book.epub              # straight into the reader
+build/thopter-reader --search               # library with the search box focused
+bin/test                                    # unit tests, offscreen
+bin/install                                 # package it into the app launcher
 ```
 
 Set the feed URL once in the library (Kavita: User settings > 3rd party
 clients > OPDS URL, which has your API key in it). Downloads are cached in
-`~/.cache/blitz/blitz/`.
+`~/.cache/thopter-reader/thopter-reader/`.
 
 | Key | Action |
 |-----|--------|
