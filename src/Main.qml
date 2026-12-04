@@ -216,6 +216,17 @@ ApplicationWindow {
             keyNavigationEnabled: true
             ScrollBar.vertical: ScrollBar {}
             Keys.onReturnPressed: backend.activate(currentIndex)
+            // Flickable's own wheel step is far shorter than other desktop apps'.
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: (event) => {
+                    // Touchpads report pixels, wheels report 120 per notch (144 px, three rows).
+                    const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y * 3 : event.angleDelta.y * 1.2
+                    const end = list.originY + Math.max(0, list.contentHeight - list.height)
+                    list.cancelFlick()
+                    list.contentY = Math.max(list.originY, Math.min(end, list.contentY - dy))
+                }
+            }
             delegate: ItemDelegate {
                 required property var modelData
                 required property int index
