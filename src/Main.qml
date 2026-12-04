@@ -47,13 +47,16 @@ ApplicationWindow {
 
     // The page Kavita should show as read; the last word counts as the whole book.
     property int readingPage: !reading ? -1
-        : !speedMode ? normalPage
+        : !speedMode ? (normalAtEnd ? backend.pageCount : normalPage)
         : pos >= backend.wordCount - 1 ? backend.pageCount
         : backend.pageOfWord(pos)
     onReadingPageChanged: backend.saveProgress(readingPage)
 
     function step(delta) { pos = Math.max(0, Math.min(backend.wordCount - 1, pos + delta)) }
     property int normalPage: backend.isEpub ? epubView.currentSection : pdfView.currentPage
+    // Seeing the end counts as finished; the last page or section may never reach the top.
+    property bool normalAtEnd: backend.isEpub ? epubView.contentHeight > 0 && epubView.atYEnd
+        : backend.pageCount > 0 && pdfView.currentPage >= backend.pageCount - 1
     function goToPage(page) {
         if (backend.isEpub)
             epubView.positionViewAtIndex(page, ListView.Beginning)

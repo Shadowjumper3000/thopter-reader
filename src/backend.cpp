@@ -1,6 +1,8 @@
 #include "backend.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -22,6 +24,14 @@ Backend::Backend(QObject *parent) : QObject(parent) {
     m_progressTimer.setSingleShot(true);
     m_progressTimer.setInterval(1500);
     connect(&m_progressTimer, &QTimer::timeout, this, &Backend::sendProgress);
+    // Closing right after the last word must not lose that save.
+    if (QCoreApplication::instance())
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this] {
+            flushProgress();
+            QDeadlineTimer deadline(3000);
+            while (m_saving > 0 && !deadline.hasExpired())
+                QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+        });
 }
 
 void Backend::setFeedUrl(const QString &url) {
@@ -57,7 +67,7 @@ void Backend::activate(int index) {
     if (kind == "nav")
         browse(href);
     else if (kind == "pdf" || kind == "epub") {
-        m_progressTimer.stop();
+        flushProgress();
         m_kavitaBook = kavitaBook(href);
         m_libraryId = 0;
         m_progressReady = false;
@@ -267,8 +277,11 @@ void Backend::kavita(const QString &path, const QByteArray &body, std::function<
     request.setRawHeader("Authorization", "Bearer " + m_token);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     QNetworkReply *reply = body.isNull() ? m_network.get(request) : m_network.post(request, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, done] {
+    const bool saving = !body.isNull();
+    m_saving += saving;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, done, saving] {
         reply->deleteLater();
+        m_saving -= saving;
         if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401)
             m_token.clear();
         if (reply->error() == QNetworkReply::NoError)
@@ -309,6 +322,14 @@ void Backend::sendProgress() {
                                {"seriesId", m_kavitaBook.series}, {"libraryId", m_libraryId},
                                {"pageNum", m_pendingPage}};
     kavita("/api/reader/progress", QJsonDocument(progress).toJson(QJsonDocument::Compact), [](const QByteArray &) {});
+}
+
+// Sends a save still waiting on the timer.
+void Backend::flushProgress() {
+    if (!m_progressTimer.isActive())
+        return;
+    m_progressTimer.stop();
+    sendProgress();
 }
 
 double Backend::pauseFactor(int i) const {

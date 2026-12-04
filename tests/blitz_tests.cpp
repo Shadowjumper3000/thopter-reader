@@ -1,6 +1,7 @@
 #include <QDir>
 #include <QFile>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -92,6 +93,50 @@ private slots:
         backend.reload();
         QVERIFY(loaded.wait(5000));
         QCOMPARE(backend.entries().value(0).toMap().value("href").toUrl().path(), QString("/final/a.pdf"));
+    }
+
+    void quittingSendsThePendingProgress()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).removeRecursively();
+        QFile pdf(QFINDTESTDATA("sample.pdf"));
+        QVERIFY(pdf.open(QIODevice::ReadOnly));
+        const QByteArray book = pdf.readAll();
+        QByteArray saved;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                const QByteArray request = socket->peek(65536);
+                const int head = request.indexOf("\r\n\r\n");
+                if (request.startsWith("POST /api/reader/progress") && !request.endsWith('}'))
+                    return;
+                socket->readAll();
+                QByteArray body = "{\"token\":\"t\",\"libraryId\":3,\"pageNum\":0}";
+                if (request.startsWith("GET /feed"))
+                    body = "<feed><entry><title>A</title><link rel=\"http://opds-spec.org/acquisition\" type=\"application/pdf\" "
+                           "href=\"/api/opds/k/series/1/volume/2/chapter/3/download/a.pdf\"/></entry></feed>";
+                else if (request.startsWith("GET /api/opds"))
+                    body = book;
+                else if (request.startsWith("POST /api/reader/progress"))
+                    saved = request.mid(head + 4);
+                socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        Backend backend;
+        QSignalSpy loaded(&backend, &Backend::entriesChanged), opened(&backend, &Backend::bookChanged);
+        backend.setFeedUrl(QString("http://127.0.0.1:%1/feed").arg(server.serverPort()));
+        backend.reload();
+        QVERIFY(loaded.wait(5000));
+        backend.activate(0);
+        QVERIFY(opened.wait(5000));
+        QTest::qWait(500); // sign in and fetch the stored progress
+        backend.saveProgress(backend.pageCount());
+        QVERIFY(saved.isEmpty());
+        QMetaObject::invokeMethod(qApp, "aboutToQuit", Qt::DirectConnection);
+        QVERIFY(saved.contains("\"pageNum\":" + QByteArray::number(backend.pageCount())));
     }
 
     void opensPdfAndMapsPages()

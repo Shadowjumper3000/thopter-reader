@@ -80,6 +80,7 @@ private:
     void kavita(const QString &path, const QByteArray &body, std::function<void(const QByteArray &)> done);
     void fetchProgress();
     void sendProgress();
+    void flushProgress();
     void setBusy(bool busy);
     void setError(const QString &error);
 
@@ -97,6 +98,7 @@ private:
     int m_libraryId = 0, m_pendingPage = -1;
     bool m_progressReady = false;
     QTimer m_progressTimer;
+    int m_saving = 0;
     QStringList m_words;
     QList<int> m_pageStarts;
     QStringList m_sections;
