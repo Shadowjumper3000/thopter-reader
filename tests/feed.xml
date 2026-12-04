@@ -11,7 +11,8 @@
     <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/dl/1.epub"/>
     <link rel="http://opds-spec.org/acquisition/open-access" type="application/pdf" href="/dl/1.pdf"/>
   </entry>
-  <entry><title>Shadow Slave</title>
+  <entry><title>Continue Reading from: ⭘ Shadow Slave</title>
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/cover/3"/>
     <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/dl/3.epub"/>
   </entry>
   <entry><title>Comic</title>

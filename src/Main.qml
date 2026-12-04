@@ -214,7 +214,7 @@ ApplicationWindow {
 
         BusyIndicator { Layout.alignment: Qt.AlignHCenter; visible: backend.busy; running: visible }
 
-        ListView {
+        GridView {
             id: list
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -222,6 +222,8 @@ ApplicationWindow {
             model: backend.entries
             focus: !win.typing
             keyNavigationEnabled: true
+            cellWidth: Math.floor(width / Math.max(1, Math.floor(width / 180)))
+            cellHeight: 300
             ScrollBar.vertical: ScrollBar {}
             Keys.onReturnPressed: backend.activate(currentIndex)
             // Flickable's own wheel step is far shorter than other desktop apps'.
@@ -236,15 +238,76 @@ ApplicationWindow {
                 }
             }
             delegate: ItemDelegate {
+                id: card
                 required property var modelData
                 required property int index
-                width: ListView.view.width
-                highlighted: ListView.isCurrentItem
+                width: list.cellWidth - 8
+                height: list.cellHeight - 8
+                padding: 8
+                highlighted: GridView.isCurrentItem
                 opacity: modelData.kind === "other" ? 0.5 : 1
-                text: modelData.kind === "nav" ? modelData.title + "  ›"
-                    : modelData.kind === "other" ? qsTr("%1 (not a PDF or EPUB)").arg(modelData.title)
-                    : modelData.title
+                Accessible.name: modelData.title
                 onClicked: backend.activate(index)
+                background: Rectangle {
+                    color: theme.surface
+                    radius: 8
+                    border.width: card.highlighted || card.hovered ? 2 : 0
+                    border.color: theme.accent
+                }
+                contentItem: ColumnLayout {
+                    spacing: 6
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Image {
+                            id: cover
+                            anchors.fill: parent
+                            source: card.modelData.image || ""
+                            sourceSize.width: 360
+                            asynchronous: true
+                            fillMode: Image.PreserveAspectFit
+                        }
+                        Label {
+                            anchors.centerIn: parent
+                            visible: cover.status !== Image.Ready
+                            text: card.modelData.kind === "nav" ? "›" : card.modelData.kind.toUpperCase()
+                            font.pixelSize: 32
+                            opacity: 0.4
+                        }
+                        AbstractButton {
+                            // Filled when finished; click to change it.
+                            readonly property bool done: (backend.readRevision, backend.isRead(card.index))
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            width: 28; height: 28
+                            visible: (card.modelData, backend.canMark(card.index))
+                            Accessible.name: done ? qsTr("Mark unfinished") : qsTr("Mark finished")
+                            onClicked: backend.setRead(card.index, !done)
+                            background: Rectangle { radius: 14; color: "#99000000" }
+                            contentItem: Item {
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 16; height: 16; radius: 8
+                                    color: parent.parent.done ? "white" : "transparent"
+                                    border.width: 2
+                                    border.color: "white"
+                                }
+                            }
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 52
+                        text: card.modelData.kind === "other" ? qsTr("%1 (not a PDF or EPUB)").arg(card.modelData.title)
+                            : card.modelData.resume ? qsTr("Continue: %1").arg(card.modelData.title)
+                            : card.modelData.title
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
             }
         }
     }
@@ -255,11 +318,26 @@ ApplicationWindow {
         anchors.fill: parent
         visible: win.reading
 
+        Label {
+            id: header
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 40
+            leftPadding: 12; rightPadding: 12
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: backend.bookTitle
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            opacity: 0.7
+        }
+
         PdfDocument { id: pdfDoc; source: backend.isEpub ? "" : backend.bookUrl }
 
         PdfMultiPageView {
             id: pdfView
             anchors.fill: parent
+            anchors.topMargin: header.height
             anchors.bottomMargin: bar.height
             visible: !win.speedMode && !backend.isEpub
             document: pdfDoc
@@ -268,6 +346,7 @@ ApplicationWindow {
         ListView {
             id: epubView
             anchors.fill: parent
+            anchors.topMargin: header.height
             anchors.bottomMargin: bar.height
             visible: !win.speedMode && backend.isEpub
             clip: true
@@ -296,6 +375,7 @@ ApplicationWindow {
         Item {
             id: flash
             anchors.fill: parent
+            anchors.topMargin: header.height
             anchors.bottomMargin: bar.height
             visible: win.speedMode
 

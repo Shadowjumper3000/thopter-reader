@@ -24,6 +24,7 @@ class Backend : public QObject {
     Q_PROPERTY(int pageCount READ pageCount NOTIFY bookChanged)
     Q_PROPERTY(bool isEpub READ isEpub NOTIFY bookChanged)
     Q_PROPERTY(bool hasNext READ hasNext NOTIFY bookChanged)
+    Q_PROPERTY(int readRevision READ readRevision NOTIFY readChanged)
     Q_PROPERTY(bool canSearch READ canSearch NOTIFY entriesChanged)
 
 public:
@@ -46,6 +47,11 @@ public:
 
     // Marks the open chapter finished and opens the one after it.
     Q_INVOKABLE void nextChapter();
+    int readRevision() const { return m_readRevision; }
+    // Whether entry i is a Kavita book, which can be marked, and whether it is finished.
+    Q_INVOKABLE bool canMark(int i) const;
+    Q_INVOKABLE bool isRead(int i) const { return m_entries.value(i).toMap().value("read").toBool(); }
+    Q_INVOKABLE void setRead(int i, bool read);
     Q_INVOKABLE void reload();
     Q_INVOKABLE void back();
     Q_INVOKABLE void activate(int index);
@@ -76,6 +82,7 @@ signals:
     void busyChanged();
     void errorChanged();
     void bookChanged();
+    void readChanged();
     // The page Kavita has as read for the open book, so reading resumes there.
     void progressLoaded(int page);
 
@@ -83,10 +90,11 @@ private:
     int nextIndex() const;
     void browse(const QUrl &url);
     void download(const QUrl &url, const QString &title, const QString &suffix);
-    void kavita(const QString &path, const QByteArray &body, std::function<void(const QByteArray &)> done);
+    void kavita(const KavitaBook &book, const QString &path, const QByteArray &body, std::function<void(const QByteArray &)> done);
     void fetchProgress();
     void sendProgress();
     void flushProgress();
+    void mark(const KavitaBook &book, bool read);
     void setBusy(bool busy);
     void setError(const QString &error);
 
@@ -105,7 +113,7 @@ private:
     int m_libraryId = 0, m_pendingPage = -1;
     bool m_progressReady = false;
     QTimer m_progressTimer;
-    int m_saving = 0;
+    int m_saving = 0, m_readRevision = 0;
     QStringList m_words;
     QList<int> m_pageStarts;
     QStringList m_sections;

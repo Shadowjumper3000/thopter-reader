@@ -44,6 +44,9 @@ private slots:
         QCOMPARE(e(1, "kind"), QString("pdf"));
         QCOMPARE(e(1, "href"), QString("https://books.example.com/dl/1.pdf"));
         QCOMPARE(e(2, "kind"), QString("epub"));
+        QCOMPARE(e(2, "title"), QString("Shadow Slave"));
+        QCOMPARE(e(2, "image"), QString("https://books.example.com/cover/3"));
+        QVERIFY(entries[2].toMap().value("resume").toBool() && !entries[2].toMap().value("read").toBool());
         QCOMPARE(e(3, "kind"), QString("other"));
         QCOMPARE(e(4, "kind"), QString("nav"));
         QCOMPARE(e(4, "href"), QString("https://books.example.com/api/opds/key?pageNumber=2"));
@@ -102,7 +105,7 @@ private slots:
         QFile pdf(QFINDTESTDATA("sample.pdf"));
         QVERIFY(pdf.open(QIODevice::ReadOnly));
         const QByteArray book = pdf.readAll();
-        QByteArray saved;
+        QByteArray saved, marks;
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         connect(&server, &QTcpServer::newConnection, this, [&] {
@@ -110,7 +113,7 @@ private slots:
             connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
                 const QByteArray request = socket->peek(65536);
                 const int head = request.indexOf("\r\n\r\n");
-                if (request.startsWith("POST /api/reader/progress") && !request.endsWith('}'))
+                if (request.startsWith("POST /api/reader/") && !request.endsWith('}'))
                     return;
                 socket->readAll();
                 QByteArray body = "{\"token\":\"t\",\"libraryId\":3,\"pageNum\":0}";
@@ -124,6 +127,8 @@ private slots:
                 }
                 else if (request.startsWith("GET /api/opds"))
                     body = book;
+                else if (request.startsWith("POST /api/reader/mark"))
+                    marks += request.left(request.indexOf(" HTTP")) + request.mid(head + 4) + "\n";
                 else if (request.startsWith("POST /api/reader/progress"))
                     saved = request.mid(head + 4);
                 socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
@@ -137,12 +142,18 @@ private slots:
         QVERIFY(loaded.wait(5000));
         backend.activate(1); // chapter 3
         QVERIFY(opened.wait(5000));
-        QTest::qWait(500); // sign in and fetch the stored progress
-        QVERIFY(backend.hasNext());
+        QVERIFY(backend.hasNext()); // pressed at once, before any progress is fetched
         backend.nextChapter();
-        QTRY_VERIFY(saved.contains("\"chapterId\":3") && saved.contains("\"pageNum\":" + QByteArray::number(backend.pageCount())));
+        QTRY_VERIFY(marks.contains("mark-multiple-read{\"chapterIds\":[3],\"seriesId\":1"));
         QTRY_COMPARE(opened.count(), 2);
         QVERIFY(!backend.hasNext()); // only another series follows chapter 4
+        QSignalSpy marked(&backend, &Backend::readChanged);
+        backend.setRead(1, true);
+        QVERIFY(marked.wait(5000));
+        QVERIFY(backend.isRead(1));
+        backend.setRead(1, false);
+        QVERIFY(marked.wait(5000));
+        QVERIFY(!backend.isRead(1) && marks.contains("mark-multiple-unread"));
         saved.clear();
         QTest::qWait(500);
         backend.saveProgress(backend.pageCount());

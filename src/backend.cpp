@@ -5,6 +5,7 @@
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
@@ -106,7 +107,8 @@ void Backend::nextChapter() {
     const int next = nextIndex();
     if (next < 0)
         return;
-    saveProgress(pageCount());
+    m_progressTimer.stop(); // an older page must not land after the mark
+    mark(m_kavitaBook, true);
     activate(next);
 }
 
@@ -284,17 +286,45 @@ Backend::KavitaBook Backend::kavitaBook(const QUrl &download) {
     return {QUrl(m.captured(1)), m.captured(2), m.captured(3).toInt(), m.captured(4).toInt(), m.captured(5).toInt()};
 }
 
+bool Backend::canMark(int i) const {
+    return kavitaBook(m_entries.value(i).toMap().value("href").toUrl()).chapter != 0;
+}
+
+void Backend::setRead(int i, bool read) {
+    if (canMark(i))
+        mark(kavitaBook(m_entries[i].toMap().value("href").toUrl()), read);
+}
+
+// Tells Kavita directly, which unlike a page save needs nothing fetched first.
+void Backend::mark(const KavitaBook &book, bool read) {
+    if (book.chapter == 0)
+        return;
+    const QJsonObject body{{"seriesId", book.series}, {"volumeIds", QJsonArray()}, {"chapterIds", QJsonArray{book.chapter}}};
+    kavita(book, read ? "/api/reader/mark-multiple-read" : "/api/reader/mark-multiple-unread",
+           QJsonDocument(body).toJson(QJsonDocument::Compact), [this, chapter = book.chapter, read](const QByteArray &) {
+        for (QVariant &value : m_entries) {
+            QVariantMap entry = value.toMap();
+            if (kavitaBook(entry.value("href").toUrl()).chapter == chapter) {
+                entry["read"] = read;
+                value = entry;
+            }
+        }
+        // Not entriesChanged, which would scroll the library back to the top.
+        ++m_readRevision;
+        emit readChanged();
+    });
+}
+
 // Calls Kavita's API as the feed's user. The OPDS API key buys a session token
 // once; a rejected token is dropped so the next call signs in again.
-void Backend::kavita(const QString &path, const QByteArray &body, std::function<void(const QByteArray &)> done) {
-    const KavitaBook book = m_kavitaBook;
+void Backend::kavita(const KavitaBook &book, const QString &path, const QByteArray &body, std::function<void(const QByteArray &)> done) {
     if (book.chapter == 0)
         return;
     if (m_token.isEmpty()) {
         QUrl auth(book.server.toString() + "/api/plugin/authenticate");
         auth.setQuery("apiKey=" + book.apiKey + "&pluginName=blitz");
         QNetworkReply *reply = m_network.post(QNetworkRequest(auth), QByteArray());
-        connect(reply, &QNetworkReply::finished, this, [this, reply, path, body, done] {
+        connect(reply, &QNetworkReply::finished, this, [this, reply, book, path, body, done] {
             reply->deleteLater();
             m_token = QJsonDocument::fromJson(reply->readAll()).object().value("token").toString().toUtf8();
             if (m_token.isEmpty()) {
@@ -302,7 +332,7 @@ void Backend::kavita(const QString &path, const QByteArray &body, std::function<
                 return setError(status == 401 ? tr("Kavita refused the API key, so reading progress is not synced.")
                                               : tr("Could not sign in to Kavita (%1), so reading progress is not synced.").arg(reply->errorString()));
             }
-            kavita(path, body, done);
+            kavita(book, path, body, done);
         });
         return;
     }
@@ -319,15 +349,17 @@ void Backend::kavita(const QString &path, const QByteArray &body, std::function<
             m_token.clear();
         if (reply->error() == QNetworkReply::NoError)
             done(reply->readAll());
+        else if (saving)
+            setError(tr("Could not save to Kavita: %1").arg(reply->errorString()));
     });
 }
 
 void Backend::fetchProgress() {
     const int chapter = m_kavitaBook.chapter;
-    kavita(QString("/api/series/%1").arg(m_kavitaBook.series), QByteArray(), [this](const QByteArray &json) {
+    kavita(m_kavitaBook, QString("/api/series/%1").arg(m_kavitaBook.series), QByteArray(), [this](const QByteArray &json) {
         m_libraryId = QJsonDocument::fromJson(json).object().value("libraryId").toInt();
     });
-    kavita(QString("/api/reader/get-progress?chapterId=%1").arg(chapter), QByteArray(), [this, chapter](const QByteArray &json) {
+    kavita(m_kavitaBook, QString("/api/reader/get-progress?chapterId=%1").arg(chapter), QByteArray(), [this, chapter](const QByteArray &json) {
         if (chapter != m_kavitaBook.chapter)
             return;
         const int page = QJsonDocument::fromJson(json).object().value("pageNum").toInt();
@@ -354,7 +386,7 @@ void Backend::sendProgress() {
     const QJsonObject progress{{"volumeId", m_kavitaBook.volume}, {"chapterId", m_kavitaBook.chapter},
                                {"seriesId", m_kavitaBook.series}, {"libraryId", m_libraryId},
                                {"pageNum", m_pendingPage}};
-    kavita("/api/reader/progress", QJsonDocument(progress).toJson(QJsonDocument::Compact), [](const QByteArray &) {});
+    kavita(m_kavitaBook, "/api/reader/progress", QJsonDocument(progress).toJson(QJsonDocument::Compact), [](const QByteArray &) {});
 }
 
 // Sends a save still waiting on the timer.
@@ -390,12 +422,12 @@ QVariantList Backend::parseFeed(const QByteArray &xml, const QUrl &base) {
     QVariantList entries, next;
     QXmlStreamReader r(xml);
     bool inEntry = false;
-    QString title, navHref, acqHref, acqType;
+    QString title, navHref, acqHref, acqType, image;
     while (!r.atEnd()) {
         r.readNext();
         if (r.isStartElement() && r.name() == u"entry") {
             inEntry = true;
-            title.clear(); navHref.clear(); acqHref.clear(); acqType.clear();
+            title.clear(); navHref.clear(); acqHref.clear(); acqType.clear(); image.clear();
         } else if (r.isStartElement() && r.name() == u"title" && inEntry) {
             title = r.readElementText().simplified();
         } else if (r.isStartElement() && r.name() == u"link") {
@@ -405,6 +437,9 @@ QVariantList Backend::parseFeed(const QByteArray &xml, const QUrl &base) {
             if (!inEntry) {
                 if (rel == "next")
                     next.append(QVariantMap{{"title", tr("Next page")}, {"kind", "nav"}, {"href", href}});
+            } else if (rel.startsWith("http://opds-spec.org/image")) {
+                if (image.isEmpty() || rel.endsWith("thumbnail"))
+                    image = href;
             } else if (rel.startsWith("http://opds-spec.org/acquisition")) {
                 // Prefer the PDF when a book is offered in several formats.
                 if (acqHref.isEmpty() || type.contains("pdf")) {
@@ -416,11 +451,17 @@ QVariantList Backend::parseFeed(const QByteArray &xml, const QUrl &base) {
             }
         } else if (r.isEndElement() && r.name() == u"entry") {
             inEntry = false;
+            // Kavita writes the reading state into the title; keep it apart.
+            static const QRegularExpression marker(QStringLiteral("^(Continue Reading from: )?([\u2B58\u2B24\u25D4\u25D1\u25D5]) *"));
+            const auto state = marker.match(title);
+            const bool resume = !state.captured(1).isEmpty(), read = state.captured(2) == u"\u2B24";
+            title.remove(marker);
             if (!acqHref.isEmpty())
-                entries.append(QVariantMap{{"title", title}, {"href", acqHref}, {"type", acqType},
+                entries.append(QVariantMap{{"title", title}, {"href", acqHref}, {"type", acqType}, {"image", image},
+                                           {"read", read}, {"resume", resume},
                                            {"kind", acqType.contains("pdf") ? "pdf" : acqType.contains("epub") ? "epub" : "other"}});
             else if (!navHref.isEmpty())
-                entries.append(QVariantMap{{"title", title}, {"href", navHref}, {"kind", "nav"}});
+                entries.append(QVariantMap{{"title", title}, {"href", navHref}, {"image", image}, {"kind", "nav"}});
         }
     }
     return entries + next;
