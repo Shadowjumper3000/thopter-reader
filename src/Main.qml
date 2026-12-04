@@ -63,6 +63,10 @@ ApplicationWindow {
         else
             pdfView.goToPage(page)
     }
+    function nextChapter() {
+        playing = false
+        backend.nextChapter()
+    }
     function toggleMode() {
         playing = false
         if (speedMode) {
@@ -80,6 +84,7 @@ ApplicationWindow {
     Shortcut { sequence: "?"; enabled: !typing; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Q"; enabled: !typing; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
     Shortcut { sequence: "Space"; enabled: reading && speedMode; context: Qt.ApplicationShortcut; onActivated: win.playing = !win.playing }
+    Shortcut { sequence: "N"; enabled: reading && backend.hasNext && !backend.busy; context: Qt.ApplicationShortcut; onActivated: win.nextChapter() }
     Shortcut { sequence: "M"; enabled: reading; context: Qt.ApplicationShortcut; onActivated: toggleMode() }
     Shortcut { sequence: "Up"; enabled: reading && speedMode; context: Qt.ApplicationShortcut; onActivated: wpmSlider.value += 25 }
     Shortcut { sequence: "Down"; enabled: reading && speedMode; context: Qt.ApplicationShortcut; onActivated: wpmSlider.value -= 25 }
@@ -268,7 +273,7 @@ ApplicationWindow {
                 height: Math.max(1, implicitHeight)
                 topPadding: text === "" ? 0 : 24
                 bottomPadding: text === "" ? 0 : 24
-                text: backend.sectionText(index)
+                text: (backend.bookUrl, backend.sectionText(index))
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: theme.foreground
@@ -283,8 +288,8 @@ ApplicationWindow {
             anchors.bottomMargin: bar.height
             visible: win.speedMode
 
-            property string word: backend.word(win.pos)
-            property int pivot: backend.pivot(win.pos)
+            property string word: (backend.bookUrl, backend.word(win.pos))
+            property int pivot: (backend.bookUrl, backend.pivot(win.pos))
             property int size: Math.min(width / 10, 72)
 
             // Guide ticks mark the fixation column so the eye never moves.
@@ -335,6 +340,17 @@ ApplicationWindow {
                                             : backend.error
                 opacity: 0.6
             }
+        }
+
+        // Above the bar, which has no room left at the minimum width.
+        Button {
+            anchors.right: parent.right
+            anchors.bottom: bar.top
+            anchors.margins: 12
+            visible: backend.hasNext
+            enabled: !backend.busy
+            text: qsTr("Next chapter")
+            onClicked: win.nextChapter()
         }
 
         Rectangle {
@@ -401,6 +417,7 @@ ApplicationWindow {
                 model: [
                     ["Space", qsTr("Play / pause")],
                     ["M", qsTr("Switch between speed reading and normal reading")],
+                    ["N", qsTr("Finish this chapter and open the next")],
                     ["↑ / ↓", qsTr("Faster / slower (25 wpm)")],
                     ["← / →", qsTr("One word back / forward")],
                     ["Shift + ← / →", qsTr("50 words back / forward")],

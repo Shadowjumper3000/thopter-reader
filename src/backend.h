@@ -23,6 +23,7 @@ class Backend : public QObject {
     Q_PROPERTY(int wordCount READ wordCount NOTIFY bookChanged)
     Q_PROPERTY(int pageCount READ pageCount NOTIFY bookChanged)
     Q_PROPERTY(bool isEpub READ isEpub NOTIFY bookChanged)
+    Q_PROPERTY(bool hasNext READ hasNext NOTIFY bookChanged)
     Q_PROPERTY(bool canSearch READ canSearch NOTIFY entriesChanged)
 
 public:
@@ -41,6 +42,10 @@ public:
     bool isEpub() const { return !m_sections.isEmpty(); }
     bool canSearch() const { return !m_searchUrl.isEmpty(); }
 
+    bool hasNext() const { return nextIndex() >= 0; }
+
+    // Marks the open chapter finished and opens the one after it.
+    Q_INVOKABLE void nextChapter();
     Q_INVOKABLE void reload();
     Q_INVOKABLE void back();
     Q_INVOKABLE void activate(int index);
@@ -75,6 +80,7 @@ signals:
     void progressLoaded(int page);
 
 private:
+    int nextIndex() const;
     void browse(const QUrl &url);
     void download(const QUrl &url, const QString &title, const QString &suffix);
     void kavita(const QString &path, const QByteArray &body, std::function<void(const QByteArray &)> done);
@@ -87,6 +93,7 @@ private:
     QNetworkAccessManager m_network;
     QString m_feedUrl;
     QList<QUrl> m_history;
+    QUrl m_openHref;
     QUrl m_searchUrl;
     QString m_searchTemplate;
     QVariantList m_entries;

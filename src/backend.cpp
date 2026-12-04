@@ -68,6 +68,7 @@ void Backend::activate(int index) {
         browse(href);
     else if (kind == "pdf" || kind == "epub") {
         flushProgress();
+        m_openHref = href;
         m_kavitaBook = kavitaBook(href);
         m_libraryId = 0;
         m_progressReady = false;
@@ -76,6 +77,37 @@ void Backend::activate(int index) {
     }
     else
         setError(tr("Only PDFs and EPUBs can be read, this book is %1.").arg(entry.value("type").toString()));
+}
+
+// The book listed after the open one; for Kavita, only within the same series.
+// shortcut: only looks at the loaded list, so no next at the end of a feed page or
+// from a mixed list like On Deck; fetch the series feed if that bites.
+int Backend::nextIndex() const {
+    const int chapter = kavitaBook(m_openHref).chapter, series = kavitaBook(m_openHref).series;
+    // From the back: Kavita repeats the current chapter at the top as "Continue Reading".
+    int i = m_entries.size() - 1;
+    for (; i >= 0; --i) {
+        const QUrl href = m_entries[i].toMap().value("href").toUrl();
+        if (chapter ? kavitaBook(href).chapter == chapter : href == m_openHref)
+            break;
+    }
+    if (i < 0)
+        return -1;
+    for (++i; i < m_entries.size(); ++i) {
+        const QVariantMap entry = m_entries[i].toMap();
+        const QString kind = entry.value("kind").toString();
+        if ((kind == "pdf" || kind == "epub") && kavitaBook(entry.value("href").toUrl()).series == series)
+            return i;
+    }
+    return -1;
+}
+
+void Backend::nextChapter() {
+    const int next = nextIndex();
+    if (next < 0)
+        return;
+    saveProgress(pageCount());
+    activate(next);
 }
 
 void Backend::search(const QString &query) {
@@ -195,6 +227,7 @@ bool Backend::openFile(const QString &path, const QString &title) {
         setError({});
     m_bookPath = QFileInfo(path).absoluteFilePath();
     m_bookTitle = title.isEmpty() ? QFileInfo(path).completeBaseName() : title;
+    m_pendingPage = -1; // a page of the previous book
     emit bookChanged();
     return true;
 }

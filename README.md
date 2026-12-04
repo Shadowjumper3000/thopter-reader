@@ -23,6 +23,7 @@ clients > OPDS URL, which has your API key in it). Downloads are cached in
 |-----|--------|
 | Space | Play / pause |
 | M | Switch between speed reading and normal reading |
+| N | Finish this chapter and open the next |
 | ↑ / ↓ | Faster / slower (25 wpm); scroll when reading an EPUB normally |
 | ← / → | One word back / forward |
 | Shift + ← / → | 50 words back / forward |

@@ -115,8 +115,13 @@ private slots:
                 socket->readAll();
                 QByteArray body = "{\"token\":\"t\",\"libraryId\":3,\"pageNum\":0}";
                 if (request.startsWith("GET /feed"))
-                    body = "<feed><entry><title>A</title><link rel=\"http://opds-spec.org/acquisition\" type=\"application/pdf\" "
-                           "href=\"/api/opds/k/series/1/volume/2/chapter/3/download/a.pdf\"/></entry></feed>";
+                {
+                    body = "<feed>";
+                    for (const char *ids : {"1/volume/2/chapter/4", "1/volume/2/chapter/3", "1/volume/2/chapter/4", "9/volume/2/chapter/5"})
+                        body += "<entry><title>A</title><link rel=\"http://opds-spec.org/acquisition\" type=\"application/pdf\" "
+                                "href=\"/api/opds/k/series/" + QByteArray(ids) + "/download/a.pdf\"/></entry>";
+                    body += "</feed>";
+                }
                 else if (request.startsWith("GET /api/opds"))
                     body = book;
                 else if (request.startsWith("POST /api/reader/progress"))
@@ -130,9 +135,16 @@ private slots:
         backend.setFeedUrl(QString("http://127.0.0.1:%1/feed").arg(server.serverPort()));
         backend.reload();
         QVERIFY(loaded.wait(5000));
-        backend.activate(0);
+        backend.activate(1); // chapter 3
         QVERIFY(opened.wait(5000));
         QTest::qWait(500); // sign in and fetch the stored progress
+        QVERIFY(backend.hasNext());
+        backend.nextChapter();
+        QTRY_VERIFY(saved.contains("\"chapterId\":3") && saved.contains("\"pageNum\":" + QByteArray::number(backend.pageCount())));
+        QTRY_COMPARE(opened.count(), 2);
+        QVERIFY(!backend.hasNext()); // only another series follows chapter 4
+        saved.clear();
+        QTest::qWait(500);
         backend.saveProgress(backend.pageCount());
         QVERIFY(saved.isEmpty());
         QMetaObject::invokeMethod(qApp, "aboutToQuit", Qt::DirectConnection);
