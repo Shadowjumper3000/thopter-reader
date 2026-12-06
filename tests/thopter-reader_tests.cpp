@@ -46,8 +46,10 @@ struct FakeServer {
     }
     static void send(QTcpSocket *socket, int status, const QByteArray &body)
     {
-        socket->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nConnection: close\r\nContent-Length: "
-                      + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        // A body starting with "Location: " becomes a header, for redirects.
+        const bool redirect = body.startsWith("Location: ");
+        socket->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nConnection: close\r\n" + (redirect ? body + "\r\n" : QByteArray())
+                      + "Content-Length: " + QByteArray::number(redirect ? 0 : body.size()) + "\r\n\r\n" + (redirect ? QByteArray() : body));
         socket->disconnectFromHost();
     }
     void release()
@@ -309,6 +311,24 @@ private slots:
         QTest::qWait(300);
         QCOMPARE(entries.count(), 0); // the stale search must not browse
         QCOMPARE(fake.count("GET /feed"), 2);
+    }
+
+    void kavitaCallsDoNotFollowRedirectsToAnotherOrigin()
+    {
+        freshCache();
+        FakeServer fake(this), other(this);
+        kavitaHandler(fake, feedOf({chapterLink(3)}), [&other](const QByteArray &r) -> QPair<int, QByteArray> {
+            if (r.startsWith("POST /api/"))
+                return {302, "Location: " + other.root().toUtf8() + "/x"};
+            return {-1, {}};
+        });
+        other.handle = [](const QByteArray &) -> QPair<int, QByteArray> { return {200, "{\"token\":\"t\"}"}; };
+        Backend backend;
+        loadFeed(backend, fake);
+        backend.setRead(0, true);
+        QTRY_VERIFY(!backend.error().isEmpty());
+        QTest::qWait(300);
+        QVERIFY(other.requests.isEmpty());
     }
 
     void quittingRightAfterSetReadStillSendsIt()

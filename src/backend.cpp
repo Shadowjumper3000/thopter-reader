@@ -373,7 +373,9 @@ void Backend::kavitaSend(const KavitaBook &book, const QString &path, const QByt
     if (m_token.isEmpty()) {
         QUrl auth(book.server.toString() + "/api/plugin/authenticate");
         auth.setQuery("apiKey=" + book.apiKey + "&pluginName=thopter-reader");
-        QNetworkReply *reply = m_network.post(QNetworkRequest(auth), QByteArray());
+        QNetworkRequest authRequest(auth);
+        authRequest.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+        QNetworkReply *reply = m_network.post(authRequest, QByteArray());
         connect(reply, &QNetworkReply::finished, this, [this, reply, book, path, body, end, retry, owner] {
             reply->deleteLater();
             const QByteArray token = QJsonDocument::fromJson(reply->readAll()).object().value("token").toString().toUtf8();
@@ -392,6 +394,8 @@ void Backend::kavitaSend(const KavitaBook &book, const QString &path, const QByt
     QNetworkRequest request(QUrl(book.server.toString() + path));
     request.setRawHeader("Authorization", "Bearer " + m_token);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    // The token and key must never follow a redirect to another origin.
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
     QNetworkReply *reply = body.isNull() ? m_network.get(request) : m_network.post(request, body);
     connect(reply, &QNetworkReply::finished, this, [this, reply, book, path, body, end, retry, used = m_token] {
         reply->deleteLater();
