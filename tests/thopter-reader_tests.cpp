@@ -277,6 +277,16 @@ private slots:
         QCOMPARE(signIns, 2); // the second 401 must not force a third sign-in
     }
 
+    void bookOnAnotherPortIsNotKavita()
+    {
+        freshCache();
+        FakeServer fake(this), other(this);
+        kavitaHandler(fake, feedOf({chapterLink(3, other.root())}));
+        Backend backend;
+        loadFeed(backend, fake);
+        QVERIFY(!backend.canMark(0));
+    }
+
     void quittingRightAfterSetReadStillSendsIt()
     {
         freshCache();

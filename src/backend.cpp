@@ -159,7 +159,7 @@ void Backend::browse(const QUrl &url) {
                 return;
         }
         m_history.append(url);
-        m_feedHost = reply->url().host();
+        m_feedOrigin = origin(reply->url());
         // The search link lives on the root feed, so keep it while browsing deeper.
         if (m_searchUrl.isEmpty())
             m_searchUrl = searchLink(xml, reply->url());
@@ -309,9 +309,13 @@ Backend::KavitaBook Backend::kavitaBook(const QUrl &download) {
     return {QUrl(m.captured(1)), m.captured(2), m.captured(3).toInt(), m.captured(4).toInt(), m.captured(5).toInt()};
 }
 
+QString Backend::origin(const QUrl &url) {
+    return url.scheme() + "://" + url.host() + ":" + QString::number(url.port(url.scheme() == "https" ? 443 : 80));
+}
+
 Backend::KavitaBook Backend::kavitaOf(const QUrl &href) const {
     const KavitaBook book = kavitaBook(href);
-    return book.server.host() == m_feedHost ? book : KavitaBook();
+    return origin(book.server) == m_feedOrigin ? book : KavitaBook();
 }
 
 bool Backend::canMark(int i) const {
