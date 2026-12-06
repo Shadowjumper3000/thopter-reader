@@ -287,6 +287,30 @@ private slots:
         QVERIFY(!backend.canMark(0));
     }
 
+    void staleSearchDescriptionIsDropped()
+    {
+        freshCache();
+        FakeServer fake(this);
+        const QByteArray root = "<feed><link rel=\"search\" href=\"/os.xml\"/>" + feedOf({chapterLink(3)}).mid(6);
+        kavitaHandler(fake, root, [](const QByteArray &r) -> QPair<int, QByteArray> {
+            if (r.startsWith("GET /os.xml"))
+                return {0, "<OpenSearchDescription><Url type=\"application/atom+xml\" template=\"/feed?q={searchTerms}\"/></OpenSearchDescription>"};
+            return {-1, {}};
+        });
+        Backend backend;
+        loadFeed(backend, fake);
+        QVERIFY(backend.canSearch());
+        backend.search("x"); // slow description
+        QTRY_VERIFY(!fake.held.isEmpty());
+        backend.reload(); // newer browse
+        QTRY_VERIFY(!backend.busy() && fake.count("GET /feed") == 2);
+        QSignalSpy entries(&backend, &Backend::entriesChanged);
+        fake.release();
+        QTest::qWait(300);
+        QCOMPARE(entries.count(), 0); // the stale search must not browse
+        QCOMPARE(fake.count("GET /feed"), 2);
+    }
+
     void quittingRightAfterSetReadStillSendsIt()
     {
         freshCache();

@@ -121,9 +121,12 @@ void Backend::search(const QString &query) {
 
     setBusy(true);
     setError({});
+    const int gen = ++m_browseGen;
     QNetworkReply *reply = m_network.get(QNetworkRequest(m_searchUrl));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, query] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, query, gen] {
         reply->deleteLater();
+        if (gen != m_browseGen) // a newer browse owns the busy state
+            return;
         setBusy(false);
         if (reply->error() != QNetworkReply::NoError)
             return setError(reply->errorString());
