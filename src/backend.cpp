@@ -578,7 +578,7 @@ void Backend::setBusy(bool busy) {
 }
 
 QString Backend::redact(QString text) {
-    static const QRegularExpression opds(R"re(/api/opds/[^/\s"'<>]+)re"), key(R"re(apiKey=[^&\s"'<>]+)re");
+    static const QRegularExpression opds(R"re(/api/opds/[^/\s"'<>]+)re"), key(R"re(apiKey=[^&\s"'<>]+)re", QRegularExpression::CaseInsensitiveOption);
     return text.replace(opds, QStringLiteral("/api/opds/\u2026")).replace(key, QStringLiteral("apiKey=\u2026"));
 }
 

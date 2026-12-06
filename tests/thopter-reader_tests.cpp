@@ -251,6 +251,11 @@ private slots:
         QVERIFY(QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).entryList(QDir::Files).isEmpty());
     }
 
+    void redactIgnoresCase()
+    {
+        QCOMPARE(Backend::redact("a?APIKEY=KEY&b ApiKey=K2"), QString::fromUtf8("a?apiKey=\u2026&b apiKey=\u2026"));
+    }
+
     void quittingRightAfterSetReadStillSendsIt()
     {
         freshCache();
