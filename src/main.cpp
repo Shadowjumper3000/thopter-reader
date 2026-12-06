@@ -10,7 +10,18 @@
 #include "backend.h"
 #include "theme.h"
 
+static QtMessageHandler previousHandler;
+
+// Log lines such as a failed cover load carry the API key in the URL.
+static void redactingHandler(QtMsgType type, const QMessageLogContext &context, const QString &message) {
+    const QString clean = Backend::redact(message);
+    if (previousHandler)
+        return previousHandler(type, context, clean);
+    fprintf(stderr, "%s\n", qPrintable(qFormatLogMessage(type, context, clean)));
+}
+
 int main(int argc, char *argv[]) {
+    previousHandler = qInstallMessageHandler(redactingHandler);
     QGuiApplication app(argc, argv);
     app.setApplicationName("thopter-reader");
     app.setOrganizationName("thopter-reader");

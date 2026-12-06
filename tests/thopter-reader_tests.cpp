@@ -6,15 +6,263 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <functional>
 #include <private/qzipwriter_p.h>
 
 #include "backend.h"
 #include "theme.h"
 
+// A scripted HTTP server. The handler gets the whole request and answers {status, body};
+// status 0 holds the answer (200) until release().
+struct FakeServer {
+    QTcpServer server;
+    QList<QByteArray> requests;
+    QList<QPair<QTcpSocket *, QByteArray>> held;
+    std::function<QPair<int, QByteArray>(const QByteArray &)> handle;
+
+    FakeServer(QObject *parent)
+    {
+        QVERIFY2(server.listen(QHostAddress::LocalHost), "listen");
+        QObject::connect(&server, &QTcpServer::newConnection, parent, [this] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                const QByteArray request = socket->peek(65536);
+                const int head = request.indexOf("\r\n\r\n");
+                if (head < 0)
+                    return;
+                const int at = request.toLower().indexOf("content-length: ");
+                const int length = at < 0 ? 0 : request.mid(at + 16, 10).split('\r')[0].toInt();
+                if (request.size() < head + 4 + length)
+                    return;
+                socket->readAll();
+                requests << request;
+                const auto answer = handle(request);
+                if (answer.first == 0)
+                    held << qMakePair(socket, answer.second);
+                else
+                    send(socket, answer.first, answer.second);
+            });
+        });
+    }
+    static void send(QTcpSocket *socket, int status, const QByteArray &body)
+    {
+        socket->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nConnection: close\r\nContent-Length: "
+                      + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        socket->disconnectFromHost();
+    }
+    void release()
+    {
+        for (const auto &h : std::as_const(held))
+            send(h.first, 200, h.second);
+        held.clear();
+    }
+    QString root() const { return QString("http://127.0.0.1:%1").arg(server.serverPort()); }
+    int count(const QByteArray &prefix) const
+    {
+        int n = 0;
+        for (const QByteArray &r : requests)
+            n += r.startsWith(prefix);
+        return n;
+    }
+    // The first line and body of the requests starting with prefix.
+    QByteArray bodies(const QByteArray &prefix) const
+    {
+        QByteArray all;
+        for (const QByteArray &r : requests)
+            if (r.startsWith(prefix))
+                all += r.left(r.indexOf(" HTTP")) + r.mid(r.indexOf("\r\n\r\n") + 4) + "\n";
+        return all;
+    }
+};
+
+static QByteArray feedOf(const QStringList &hrefs, const char *type = "application/pdf")
+{
+    QByteArray body = "<feed>";
+    for (const QString &href : hrefs)
+        body += "<entry><title>A</title><link rel=\"http://opds-spec.org/acquisition\" type=\"" + QByteArray(type)
+                + "\" href=\"" + href.toUtf8() + "\"/></entry>";
+    return body + "</feed>";
+}
+
+static QString chapterLink(int chapter, const QString &host = {}, const QString &key = "k")
+{
+    return host + "/api/opds/" + key + "/series/1/volume/2/chapter/" + QString::number(chapter) + "/download/a.pdf";
+}
+
+static QByteArray samplePdf()
+{
+    QFile pdf(QFINDTESTDATA("sample.pdf"));
+    return pdf.open(QIODevice::ReadOnly) ? pdf.readAll() : QByteArray();
+}
+
 class ThopterReaderTests : public QObject {
     Q_OBJECT
 
+private:
+    // Answers like Kavita; extra gives each test its own twist and may claim a request first.
+    void kavitaHandler(FakeServer &fake, const QByteArray &feed, std::function<QPair<int, QByteArray>(const QByteArray &)> extra = {})
+    {
+        const QByteArray pdf = samplePdf();
+        fake.handle = [feed, pdf, extra](const QByteArray &r) -> QPair<int, QByteArray> {
+            if (extra) {
+                const auto answer = extra(r);
+                if (answer.first != -1)
+                    return answer;
+            }
+            if (r.startsWith("GET /feed"))
+                return {200, feed};
+            if (r.startsWith("GET /api/opds"))
+                return {200, pdf};
+            return {200, "{\"token\":\"t\",\"libraryId\":3,\"pageNum\":0}"};
+        };
+    }
+    void freshCache()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).removeRecursively();
+    }
+    void loadFeed(Backend &backend, FakeServer &fake)
+    {
+        QSignalSpy loaded(&backend, &Backend::entriesChanged);
+        backend.setFeedUrl(fake.root() + "/feed");
+        backend.reload();
+        QVERIFY(loaded.wait(5000));
+    }
+    void quit() { QMetaObject::invokeMethod(qApp, "aboutToQuit", Qt::DirectConnection); }
+
 private slots:
+    void failedNextChapterKeepsTheOldBook()
+    {
+        freshCache();
+        FakeServer fake(this);
+        kavitaHandler(fake, feedOf({chapterLink(3), chapterLink(4)}), [](const QByteArray &r) -> QPair<int, QByteArray> {
+            return r.contains("chapter/4/download") ? qMakePair(404, QByteArray()) : qMakePair(-1, QByteArray());
+        });
+        Backend backend;
+        loadFeed(backend, fake);
+        QSignalSpy opened(&backend, &Backend::bookChanged);
+        backend.activate(0);
+        QVERIFY(opened.wait(5000));
+        QTest::qWait(300);
+        backend.nextChapter();
+        QTRY_VERIFY(!backend.error().isEmpty());
+        QTest::qWait(200);
+        QCOMPARE(opened.count(), 1);
+        QVERIFY(backend.hasNext());
+        QVERIFY(!fake.bodies("POST /api/reader/mark").contains("[4]"));
+        backend.saveProgress(1);
+        quit();
+        QVERIFY(fake.bodies("POST /api/reader/progress").contains("\"chapterId\":3"));
+    }
+
+    void overlappingDownloadsEndOnTheLastClick()
+    {
+        freshCache();
+        FakeServer fake(this);
+        kavitaHandler(fake, feedOf({chapterLink(3), chapterLink(4)}), [](const QByteArray &r) -> QPair<int, QByteArray> {
+            return r.contains("chapter/3/download") ? qMakePair(0, samplePdf()) : qMakePair(-1, QByteArray());
+        });
+        Backend backend;
+        loadFeed(backend, fake);
+        QSignalSpy opened(&backend, &Backend::bookChanged);
+        backend.activate(0); // slow
+        backend.activate(1);
+        QVERIFY(opened.wait(5000));
+        QTest::qWait(300);
+        fake.release();
+        QTest::qWait(300);
+        QCOMPARE(opened.count(), 1);
+        QVERIFY(!backend.hasNext()); // chapter 4 is the last
+        backend.saveProgress(1);
+        quit();
+        QVERIFY(fake.bodies("POST /api/reader/progress").contains("\"chapterId\":4"));
+        QVERIFY(!fake.bodies("POST /api/reader/progress").contains("\"chapterId\":3"));
+    }
+
+    void bookOnAnotherHostIsNotKavita()
+    {
+        freshCache();
+        FakeServer fake(this);
+        kavitaHandler(fake, feedOf({chapterLink(3, "http://localhost:" + QString::number(fake.server.serverPort()))}));
+        Backend backend;
+        loadFeed(backend, fake);
+        QVERIFY(!backend.canMark(0));
+        backend.setRead(0, true);
+        QSignalSpy opened(&backend, &Backend::bookChanged);
+        backend.activate(0);
+        QVERIFY(opened.wait(5000));
+        backend.saveProgress(1);
+        QTest::qWait(300);
+        quit();
+        QCOMPARE(fake.count("GET /api/opds"), 1);
+        QCOMPARE(fake.count("POST"), 0);
+        for (const QByteArray &r : fake.requests)
+            QVERIFY(!r.contains("Authorization"));
+    }
+
+    void retriesOnceAfterA401()
+    {
+        freshCache();
+        FakeServer fake(this);
+        int signIns = 0;
+        kavitaHandler(fake, feedOf({chapterLink(3)}), [&signIns](const QByteArray &r) -> QPair<int, QByteArray> {
+            if (r.startsWith("POST /api/plugin/authenticate"))
+                return {200, ++signIns == 1 ? "{\"token\":\"old\"}" : "{\"token\":\"new\"}"};
+            if (r.startsWith("POST /api/reader/mark"))
+                return r.contains("Bearer new") ? qMakePair(200, QByteArray("{}")) : qMakePair(401, QByteArray());
+            return {-1, {}};
+        });
+        Backend backend;
+        loadFeed(backend, fake);
+        QSignalSpy marked(&backend, &Backend::readChanged);
+        backend.setRead(0, true);
+        QVERIFY(marked.wait(5000));
+        QCOMPARE(signIns, 2);
+        QVERIFY(backend.isRead(0));
+    }
+
+    void errorsDoNotShowTheApiKey()
+    {
+        freshCache();
+        FakeServer fake(this);
+        kavitaHandler(fake, feedOf({chapterLink(3, {}, "SECRETKEY")}), [](const QByteArray &r) -> QPair<int, QByteArray> {
+            return r.startsWith("GET /api/opds") ? qMakePair(404, QByteArray()) : qMakePair(-1, QByteArray());
+        });
+        Backend backend;
+        loadFeed(backend, fake);
+        backend.activate(0);
+        QTRY_VERIFY(!backend.error().isEmpty());
+        QVERIFY2(!backend.error().contains("SECRETKEY"), qPrintable(backend.error()));
+        QCOMPARE(Backend::redact("x/api/opds/KEY/series?apiKey=KEY&a=b"), QString::fromUtf8("x/api/opds/\u2026/series?apiKey=\u2026&a=b"));
+    }
+
+    void failedOpenRemovesTheCacheFile()
+    {
+        freshCache();
+        FakeServer fake(this);
+        kavitaHandler(fake, feedOf({"/api/opds/k/series/1/volume/2/chapter/3/download/a.epub"}, "application/epub+zip"),
+                      [](const QByteArray &r) -> QPair<int, QByteArray> {
+            return r.startsWith("GET /api/opds") ? qMakePair(200, QByteArray("not a zip")) : qMakePair(-1, QByteArray());
+        });
+        Backend backend;
+        loadFeed(backend, fake);
+        backend.activate(0);
+        QTRY_VERIFY(!backend.error().isEmpty());
+        QVERIFY(QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).entryList(QDir::Files).isEmpty());
+    }
+
+    void quittingRightAfterSetReadStillSendsIt()
+    {
+        freshCache();
+        FakeServer fake(this);
+        kavitaHandler(fake, feedOf({chapterLink(3)}));
+        Backend backend;
+        loadFeed(backend, fake);
+        backend.setRead(0, true); // no token yet, so it signs in first
+        quit();
+        QVERIFY(fake.bodies("POST /api/reader/mark").contains("mark-multiple-read"));
+    }
+
     void pivotIsTheMiddleLetter()
     {
         QCOMPARE(Backend::pivotIndex(""), 0);
@@ -147,6 +395,7 @@ private slots:
         QTRY_VERIFY(marks.contains("mark-multiple-read{\"chapterIds\":[3],\"seriesId\":1"));
         QTRY_COMPARE(opened.count(), 2);
         QVERIFY(!backend.hasNext()); // only another series follows chapter 4
+        QTRY_VERIFY(backend.isRead(1)); // the mark from nextChapter lands before the manual ones
         QSignalSpy marked(&backend, &Backend::readChanged);
         backend.setRead(1, true);
         QVERIFY(marked.wait(5000));

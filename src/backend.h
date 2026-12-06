@@ -72,6 +72,8 @@ public:
     static QUrl fillTemplate(const QString &searchTemplate, const QString &query);
     struct KavitaBook { QUrl server; QString apiKey; int series = 0, volume = 0, chapter = 0; };
     static KavitaBook kavitaBook(const QUrl &download);
+    // Hides the Kavita API key, which sits in OPDS URLs, from errors and logs.
+    static QString redact(QString text);
     static QStringList splitWords(const QString &text);
     static QStringList epubSections(const QString &path);
     static int pivotIndex(const QString &word);
@@ -89,8 +91,14 @@ signals:
 private:
     int nextIndex() const;
     void browse(const QUrl &url);
-    void download(const QUrl &url, const QString &title, const QString &suffix);
+    void download(const QUrl &url, const QString &title, const QString &suffix, const KavitaBook &book, int gen);
+    bool loadFile(const QString &path, const QString &title);
+    void openDownloaded(const QString &path, const QString &title, const QUrl &href, const KavitaBook &book);
+    // A Kavita book only if it lives on the server the feed came from, so its key goes nowhere else.
+    KavitaBook kavitaOf(const QUrl &href) const;
     void kavita(const KavitaBook &book, const QString &path, const QByteArray &body, std::function<void(const QByteArray &)> done);
+    void kavitaSend(const KavitaBook &book, const QString &path, const QByteArray &body,
+                    std::function<void(const QByteArray *)> end, bool retry);
     void fetchProgress();
     void sendProgress();
     void flushProgress();
@@ -110,6 +118,9 @@ private:
     QString m_bookPath, m_bookTitle;
     KavitaBook m_kavitaBook;
     QByteArray m_token;
+    QString m_tokenFor; // server and key the token was issued for
+    QString m_feedHost;
+    int m_openGen = 0, m_browseGen = 0;
     int m_libraryId = 0, m_pendingPage = -1;
     bool m_progressReady = false;
     QTimer m_progressTimer;

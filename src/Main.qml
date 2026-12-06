@@ -208,6 +208,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             visible: backend.error !== ""
             text: backend.error
+            textFormat: Text.PlainText
             color: Material.color(Material.Red, Material.Shade300)
             wrapMode: Text.Wrap
         }
@@ -271,6 +272,7 @@ ApplicationWindow {
                             anchors.centerIn: parent
                             visible: cover.status !== Image.Ready
                             text: card.modelData.kind === "nav" ? "›" : card.modelData.kind.toUpperCase()
+                            textFormat: Text.PlainText
                             font.pixelSize: 32
                             opacity: 0.4
                         }
@@ -330,6 +332,20 @@ ApplicationWindow {
             textFormat: Text.PlainText
             elide: Text.ElideRight
             opacity: 0.7
+        }
+
+        Label {
+            anchors.top: header.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 12; anchors.rightMargin: 12
+            z: 1
+            visible: backend.error !== ""
+            text: backend.error
+            textFormat: Text.PlainText
+            color: Material.color(Material.Red, Material.Shade300)
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
         }
 
         PdfDocument { id: pdfDoc; source: backend.isEpub ? "" : backend.bookUrl }
@@ -404,6 +420,7 @@ ApplicationWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: Math.round(flash.height / 2 + metrics.xHeight / 2) - baselineOffset
                 text: flash.word.charAt(flash.pivot)
+                textFormat: Text.PlainText
                 color: theme.accent
                 font: metrics.font
             }
@@ -411,6 +428,7 @@ ApplicationWindow {
                 anchors.right: pivotLetter.left
                 anchors.baseline: pivotLetter.baseline
                 text: flash.word.substring(0, flash.pivot)
+                textFormat: Text.PlainText
                 color: theme.foreground
                 font: metrics.font
             }
@@ -418,6 +436,7 @@ ApplicationWindow {
                 anchors.left: pivotLetter.right
                 anchors.baseline: pivotLetter.baseline
                 text: flash.word.substring(flash.pivot + 1)
+                textFormat: Text.PlainText
                 color: theme.foreground
                 font: metrics.font
             }
@@ -429,6 +448,7 @@ ApplicationWindow {
                 visible: !win.playing
                 text: backend.wordCount > 0 ? qsTr("Space to play · M to read normally · ? for keys")
                                             : backend.error
+                textFormat: Text.PlainText
                 opacity: 0.6
             }
         }
