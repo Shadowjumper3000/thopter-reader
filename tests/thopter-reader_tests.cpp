@@ -256,6 +256,27 @@ private slots:
         QCOMPARE(Backend::redact("a?APIKEY=KEY&b ApiKey=K2"), QString::fromUtf8("a?apiKey=\u2026&b apiKey=\u2026"));
     }
 
+    void late401DoesNotDropANewerToken()
+    {
+        freshCache();
+        FakeServer fake(this);
+        int signIns = 0;
+        kavitaHandler(fake, feedOf({chapterLink(3), chapterLink(4)}), [&signIns](const QByteArray &r) -> QPair<int, QByteArray> {
+            if (r.startsWith("POST /api/plugin/authenticate"))
+                return {200, ++signIns == 1 ? "{\"token\":\"old\"}" : "{\"token\":\"new\"}"};
+            if (r.startsWith("POST /api/reader/mark"))
+                return r.contains("Bearer new") ? qMakePair(200, QByteArray("{}")) : qMakePair(401, QByteArray());
+            return {-1, {}};
+        });
+        Backend backend;
+        loadFeed(backend, fake);
+        QSignalSpy marked(&backend, &Backend::readChanged);
+        backend.setRead(0, true);
+        backend.setRead(1, true); // both go out with the old token, both get 401
+        QTRY_COMPARE(marked.count(), 2);
+        QCOMPARE(signIns, 2); // the second 401 must not force a third sign-in
+    }
+
     void quittingRightAfterSetReadStillSendsIt()
     {
         freshCache();

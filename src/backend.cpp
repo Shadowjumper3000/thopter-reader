@@ -386,10 +386,11 @@ void Backend::kavitaSend(const KavitaBook &book, const QString &path, const QByt
     request.setRawHeader("Authorization", "Bearer " + m_token);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     QNetworkReply *reply = body.isNull() ? m_network.get(request) : m_network.post(request, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, book, path, body, end, retry] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, book, path, body, end, retry, used = m_token] {
         reply->deleteLater();
         if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401) {
-            m_token.clear();
+            if (m_token == used) // a newer sign-in must not be thrown away by a late 401
+                m_token.clear();
             if (retry)
                 return kavitaSend(book, path, body, end, false);
         }
