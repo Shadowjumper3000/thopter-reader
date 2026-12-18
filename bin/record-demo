@@ -1,0 +1,23 @@
+#!/bin/sh
+# Record a screen region to docs/media/demo.mp4 and convert it to demo.gif.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+OUT="$ROOT/docs/media"
+need() { command -v "$1" >/dev/null 2>&1 || { echo "record-demo: missing tool: $1 ($2)" >&2; exit 1; }; }
+
+need slurp "pick a region"
+need ffmpeg "convert to gif"
+if command -v wf-recorder >/dev/null 2>&1; then
+else
+    echo "record-demo: missing tool: wf-recorder (Wayland screen recorder)" >&2
+    exit 1
+fi
+
+mkdir -p "$OUT"
+REGION="$(slurp)"
+rm -f "$OUT/demo.mp4"
+echo "Recording; press Ctrl+C to stop."
+wf-recorder -g "$REGION" -f "$OUT/demo.mp4" || true
+ffmpeg -y -i "$OUT/demo.mp4" -vf "fps=15,scale=900:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" "$OUT/demo.gif"
+echo "Wrote $OUT/demo.gif"
