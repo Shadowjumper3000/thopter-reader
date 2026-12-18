@@ -5,6 +5,7 @@ pkgdesc='Speed-read PDFs and EPUBs from your OPDS library, one word at a time'
 arch=('x86_64' 'aarch64')
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-webengine')
+optdepends=('piper-tts: offline neural voices for read-aloud' 'alsa-utils: audio output for Piper' 'speech-dispatcher: system-voice fallback for read-aloud')
 makedepends=('gcc' 'make')
 source=()
 sha256sums=()

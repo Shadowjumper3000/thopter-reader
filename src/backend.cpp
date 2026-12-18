@@ -20,6 +20,8 @@
 #include <private/qzipreader_p.h>
 #include <algorithm>
 
+#include "tts/tts.h"
+
 Backend::Backend(QObject *parent) : QObject(parent) {
     m_feedUrl = QSettings().value("feedUrl").toString();
     // Pages turn every few seconds at speed, so send only once reading settles.
@@ -483,6 +485,8 @@ int Backend::pageOfWord(int i) const {
 int Backend::firstWordOfPage(int page) const {
     return std::min(m_pageStarts.value(page, 0), std::max(0, int(m_words.size()) - 1));
 }
+
+int Backend::sentenceEnd(int i) const { return Tts::sentenceEnd(m_words, i); }
 
 QVariantList Backend::parseFeed(const QByteArray &xml, const QUrl &base) {
     QVariantList entries, next;

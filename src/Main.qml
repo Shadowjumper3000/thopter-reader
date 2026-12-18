@@ -52,7 +52,39 @@ ApplicationWindow {
         : backend.pageOfWord(pos)
     onReadingPageChanged: backend.saveProgress(readingPage)
 
-    function step(delta) { pos = Math.max(0, Math.min(backend.wordCount - 1, pos + delta)) }
+    // Speech reads one sentence ahead of the flash: the timer holds on the
+    // sentence's last word until the voice finishes, then the next one starts.
+    property int speechEnd: 0
+    function speakFrom() {
+        if (!playing || !tts.enabled)
+            return
+        speechEnd = backend.sentenceEnd(pos)
+        tts.speak(backend.text(pos, speechEnd), wpmSlider.value)
+    }
+    // After a jump, drop the sentence being read and start at the new spot.
+    function jumpTo(p) {
+        pos = Math.max(0, Math.min(backend.wordCount - 1, p))
+        tts.stop()
+        speakFrom()
+    }
+    onPlayingChanged: playing ? speakFrom() : tts.stop()
+    Connections {
+        target: tts
+        function onFinished() {
+            if (!win.playing || !tts.enabled)
+                return
+            if (win.speechEnd >= backend.wordCount) {
+                win.pos = backend.wordCount - 1
+                win.playing = false
+            } else {
+                win.pos = win.speechEnd
+                win.speakFrom()
+            }
+        }
+        function onEnabledChanged() { tts.enabled ? win.speakFrom() : tts.stop() }
+    }
+
+    function step(delta) { jumpTo(pos + delta) }
     property int normalPage: backend.isEpub ? epubView.currentSection : pdfView.currentPage
     // Seeing the end counts as finished; the last page or section may never reach the top.
     property bool normalAtEnd: backend.isEpub ? epubView.contentHeight > 0 && epubView.atYEnd
@@ -145,6 +177,8 @@ ApplicationWindow {
         running: win.playing && win.reading && win.speedMode
         repeat: true
         onTriggered: {
+            if (tts.enabled && win.pos >= win.speechEnd - 1)
+                return
             if (win.pos >= backend.wordCount - 1)
                 win.playing = false
             else
@@ -498,13 +532,47 @@ ApplicationWindow {
                     from: 100; to: 1000; stepSize: 25; value: 300
                 }
                 Label { visible: win.speedMode; text: qsTr("%1 wpm").arg(wpmSlider.value) }
+                Button {
+                    visible: win.speedMode
+                    text: tts.enabled ? qsTr("Voice: on") : qsTr("Voice")
+                    flat: true
+                    onClicked: voicePopup.open()
+                    Popup {
+                        id: voicePopup
+                        y: -height - 8
+                        padding: 12
+                        ColumnLayout {
+                            spacing: 4
+                            Switch { text: qsTr("Read aloud (local)"); checked: tts.enabled; onToggled: tts.enabled = checked }
+                            Repeater {
+                                model: tts.voices
+                                delegate: RowLayout {
+                                    required property var modelData
+                                    RadioButton {
+                                        Layout.fillWidth: true
+                                        text: modelData.name
+                                        checked: tts.voice === modelData.id
+                                        onClicked: tts.voice = modelData.id
+                                    }
+                                    Button {
+                                        visible: !modelData.installed
+                                        text: qsTr("Download")
+                                        flat: true
+                                        onClicked: tts.download(modelData.id)
+                                    }
+                                }
+                            }
+                            Label { visible: tts.status !== ""; text: tts.status; opacity: 0.7; wrapMode: Text.Wrap; Layout.maximumWidth: 280 }
+                        }
+                    }
+                }
                 Slider {
                     // Scrubbing through the book; it follows playback.
                     visible: win.speedMode
                     Layout.fillWidth: true
                     from: 0; to: Math.max(1, backend.wordCount - 1)
                     value: win.pos
-                    onMoved: win.pos = Math.round(value)
+                    onMoved: win.jumpTo(Math.round(value))
                 }
                 Item { visible: !win.speedMode; Layout.fillWidth: true }
                 Label {
@@ -526,7 +594,7 @@ ApplicationWindow {
             spacing: 6
             Repeater {
                 model: [
-                    ["Space", qsTr("Play / pause")],
+                    ["Space", qsTr("Play / pause (and speech)")],
                     ["M", qsTr("Switch between speed reading and normal reading")],
                     ["N", qsTr("Finish this chapter and open the next")],
                     ["↑ / ↓", qsTr("Faster / slower (25 wpm)")],
