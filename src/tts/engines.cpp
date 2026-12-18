@@ -1,5 +1,8 @@
 #include "engines.h"
 
+#include <QFileInfo>
+#include <QProcessEnvironment>
+
 #include "tts.h"
 
 void ProcessEngine::track(QProcess *p, bool last) {
@@ -38,7 +41,15 @@ void PiperEngine::start(const QString &text, double wpm) {
     piper->setStandardOutputProcess(player);
     track(piper, false);
     track(player, true);
-    piper->start("piper", {"--model", m_model, "--output-raw", "--length_scale", QString::number(Tts::lengthScale(wpm))});
+    if (QFileInfo(m_binary).isAbsolute()) {
+        const QString folder = QFileInfo(m_binary).absolutePath();
+        auto env = QProcessEnvironment::systemEnvironment();
+        const QString old = env.value("LD_LIBRARY_PATH");
+        env.insert("LD_LIBRARY_PATH", old.isEmpty() ? folder : folder + ":" + old);
+        piper->setProcessEnvironment(env);
+        piper->setWorkingDirectory(folder);
+    }
+    piper->start(m_binary, {"--model", m_model, "--output-raw", "--length_scale", QString::number(Tts::lengthScale(wpm))});
     player->start("aplay", {"-q", "-r", "22050", "-f", "S16_LE", "-t", "raw", "-"});
     piper->write(text.toUtf8());
     piper->closeWriteChannel();

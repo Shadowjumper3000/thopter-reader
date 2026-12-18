@@ -1,5 +1,6 @@
 #include "voicestore.h"
 
+#include <QDir>
 #include <QFileInfo>
 
 QList<VoiceStore::Voice> VoiceStore::catalog() {
@@ -13,6 +14,16 @@ QList<VoiceStore::Voice> VoiceStore::catalog() {
 
 bool VoiceStore::installed(const QString &id) const {
     return QFileInfo::exists(modelPath(id)) && QFileInfo::exists(modelPath(id) + ".json");
+}
+
+QStringList VoiceStore::onDisk() const {
+    QStringList ids;
+    for (const QString &f : QDir(dir).entryList({"*.onnx"}, QDir::Files, QDir::Name)) {
+        const QString id = f.chopped(5);
+        if (installed(id))
+            ids << id;
+    }
+    return ids;
 }
 
 QUrl VoiceStore::url(const Voice &voice, bool config) {

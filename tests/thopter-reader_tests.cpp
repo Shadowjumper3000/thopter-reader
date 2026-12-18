@@ -636,6 +636,62 @@ private slots:
         QSettings().clear();
     }
 
+    void detectsLocalVoicesAndRuntime()
+    {
+        QCoreApplication::setOrganizationName("thopter-reader-test");
+        QCoreApplication::setApplicationName("thopter-reader-test");
+        QStandardPaths::setTestModeEnabled(true);
+        QSettings().clear();
+        QTemporaryDir dir;
+        const QString voices = dir.path() + "/voices", runtime = dir.path() + "/piper-runtime";
+        QVERIFY(QDir().mkpath(voices));
+        auto touch = [](const QString &path) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        };
+        touch(voices + "/custom-voice.onnx");
+        touch(voices + "/custom-voice.onnx.json");
+        touch(voices + "/half.onnx"); // no config: not installed
+        VoiceStore store(voices);
+        QCOMPARE(store.onDisk(), QStringList({"custom-voice"}));
+
+        // path resolution: no runtime until the binary exists and is executable
+        QVERIFY(Tts::runtimeBinary(runtime).isEmpty());
+        QVERIFY(QDir().mkpath(runtime + "/piper"));
+        touch(runtime + "/piper/piper");
+        QVERIFY(Tts::runtimeBinary(runtime).isEmpty());
+        QVERIFY(QFile::setPermissions(runtime + "/piper/piper", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QCOMPARE(Tts::runtimeBinary(runtime), runtime + "/piper/piper");
+
+        // saved voice is the (missing) catalog default; the installed one wins
+        Tts tts(voices, new FakeEngine, nullptr, runtime);
+        QCOMPARE(tts.voice(), QString("custom-voice"));
+        QCOMPARE(tts.piperBinary(), runtime + "/piper/piper");
+        QVERIFY(tts.runtimeInstalled());
+        bool listed = false;
+        for (const QVariant &v : tts.voices())
+            listed |= v.toMap()["id"] == "custom-voice" && v.toMap()["installed"].toBool();
+        QVERIFY(listed);
+
+        // an installed voice with a runtime present is a synchronous no-op: no request is made
+        const QString id = VoiceStore::catalog().first().id;
+        touch(store.modelPath(id));
+        touch(store.modelPath(id) + ".json");
+        QSignalSpy changed(&tts, &Tts::voicesChanged);
+        tts.download(id);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(tts.status().isEmpty());
+        QSettings().clear();
+    }
+
+    void archGuard()
+    {
+        QVERIFY(Tts::archSupported("x86_64"));
+        QVERIFY(!Tts::archSupported("arm64"));
+        QVERIFY(!Tts::archSupported("aarch64"));
+        QVERIFY(!Tts::archSupported(""));
+    }
+
     void themeFallsBack()
     {
         QTemporaryDir dir;

@@ -22,11 +22,13 @@ protected:
 class PiperEngine : public ProcessEngine {
     Q_OBJECT
 public:
-    explicit PiperEngine(const QString &model) : m_model(model) {}
+    // binary may be bundled (absolute): it then runs from its own folder with
+    // its libs on LD_LIBRARY_PATH.
+    explicit PiperEngine(const QString &model, const QString &binary = "piper") : m_model(model), m_binary(binary) {}
 protected:
     void start(const QString &text, double wpm) override;
 private:
-    QString m_model;
+    QString m_model, m_binary;
 };
 
 // speech-dispatcher's client, the fallback when Piper or a voice is missing.

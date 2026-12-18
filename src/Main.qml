@@ -555,11 +555,12 @@ ApplicationWindow {
                                         onClicked: tts.voice = modelData.id
                                     }
                                     Button {
-                                        visible: !modelData.installed
-                                        text: qsTr("Download")
+                                        visible: !modelData.installed || !tts.runtimeInstalled
+                                        text: modelData.installed ? qsTr("Install Piper") : (tts.runtimeInstalled ? qsTr("Download") : qsTr("Download + Piper"))
                                         flat: true
                                         onClicked: tts.download(modelData.id)
                                     }
+                                    Label { visible: modelData.installed && tts.runtimeInstalled; text: qsTr("installed"); opacity: 0.6 }
                                 }
                             }
                             Label { visible: tts.status !== ""; text: tts.status; opacity: 0.7; wrapMode: Text.Wrap; Layout.maximumWidth: 280 }
