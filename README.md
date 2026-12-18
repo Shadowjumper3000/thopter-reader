@@ -43,7 +43,7 @@ with the arrow keys or the slider restarts speech at the new spot.
 
 Voices are [Piper](https://github.com/rhasspy/piper) models (four on offer).
 None are bundled: *Download* fetches one once, on your click, into
-`~/.cache/blitz/blitz/voices/`; after that nothing touches the network. Needs
+`~/.cache/thopter-reader/thopter-reader/voices/`; after that nothing touches the network. Needs
 `piper` and `aplay` (Arch: `piper-tts`, `alsa-utils`). Without them, or before a
 voice is downloaded, thopter-reader falls back to `spd-say` (speech-dispatcher). If
 neither runs, speech switches itself off and says why. Voice and on/off persist.
