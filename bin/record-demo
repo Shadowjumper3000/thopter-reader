@@ -8,11 +8,7 @@ need() { command -v "$1" >/dev/null 2>&1 || { echo "record-demo: missing tool: $
 
 need slurp "pick a region"
 need ffmpeg "convert to gif"
-if command -v wf-recorder >/dev/null 2>&1; then
-else
-    echo "record-demo: missing tool: wf-recorder (Wayland screen recorder)" >&2
-    exit 1
-fi
+need wf-recorder "Wayland screen recorder"
 
 mkdir -p "$OUT"
 REGION="$(slurp)"
