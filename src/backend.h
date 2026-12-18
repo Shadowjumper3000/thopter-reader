@@ -49,6 +49,9 @@ public:
     Q_INVOKABLE double pauseFactor(int i) const;
     Q_INVOKABLE int pageOfWord(int i) const;
     Q_INVOKABLE int firstWordOfPage(int page) const;
+    // The sentence that starts at word i: exclusive end index and its text.
+    Q_INVOKABLE int sentenceEnd(int i) const;
+    Q_INVOKABLE QString text(int from, int to) const { return m_words.mid(from, to - from).join(' '); }
 
     static QVariantList parseFeed(const QByteArray &xml, const QUrl &base);
     static QUrl searchLink(const QByteArray &xml, const QUrl &base);

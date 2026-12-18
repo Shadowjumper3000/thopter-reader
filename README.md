@@ -21,7 +21,7 @@ clients > OPDS URL, which has your API key in it). Downloads are cached in
 
 | Key | Action |
 |-----|--------|
-| Space | Play / pause |
+| Space | Play / pause (and speech) |
 | M | Switch between speed reading and normal reading |
 | ↑ / ↓ | Faster / slower (25 wpm) |
 | ← / → | One word back / forward |
@@ -31,5 +31,20 @@ clients > OPDS URL, which has your API key in it). Downloads are cached in
 | Enter / Backspace | Open / up one level in the library |
 | ? | Help |
 | Q | Quit |
+
+## Read aloud
+
+Optional, fully local text-to-speech. Open **Voice** in the reader bar, switch
+on *Read aloud*, pick a voice, and press Space: sentences are spoken at roughly
+the reading speed (the voice caps near 2.5x natural pace) and the flashed word
+follows the voice, holding at the end of a sentence until it is spoken. Jumping
+with the arrow keys or the slider restarts speech at the new spot.
+
+Voices are [Piper](https://github.com/rhasspy/piper) models (four on offer).
+None are bundled: *Download* fetches one once, on your click, into
+`~/.cache/blitz/blitz/voices/`; after that nothing touches the network. Needs
+`piper` and `aplay` (Arch: `piper-tts`, `alsa-utils`). Without them, or before a
+voice is downloaded, Blitz falls back to `spd-say` (speech-dispatcher). If
+neither runs, speech switches itself off and says why. Voice and on/off persist.
 
 Scanned PDFs without a text layer can only be read normally.
