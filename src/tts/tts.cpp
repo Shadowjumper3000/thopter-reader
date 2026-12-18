@@ -63,7 +63,7 @@ QVariantList Tts::voices() const {
     for (const auto &v : VoiceStore::catalog())
         out.append(QVariantMap{{"id", v.id}, {"name", v.name}, {"installed", m_store.installed(v.id)}});
     for (const QString &id : m_store.onDisk()) { // downloaded by hand, not in the catalog
-        const bool known = std::any_of(out.begin(), out.end(), [&](const QVariant &v) { return v.toMap()["id"] == id; });
+        const bool known = std::any_of(out.begin(), out.end(), [&](const QVariant &v) { return v.toMap()["id"].toString() == id; });
         if (!known)
             out.append(QVariantMap{{"id", id}, {"name", id}, {"installed", true}});
     }

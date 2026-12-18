@@ -670,7 +670,7 @@ private slots:
         QVERIFY(tts.runtimeInstalled());
         bool listed = false;
         for (const QVariant &v : tts.voices())
-            listed |= v.toMap()["id"] == "custom-voice" && v.toMap()["installed"].toBool();
+            listed |= v.toMap()["id"].toString() == "custom-voice" && v.toMap()["installed"].toBool();
         QVERIFY(listed);
 
         // an installed voice with a runtime present is a synchronous no-op: no request is made
